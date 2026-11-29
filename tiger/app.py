@@ -18,6 +18,7 @@ from .spotify_web import SpotifyWeb, SpotifyError, speakable
 log = logging.getLogger("tiger")
 heard_log = logging.getLogger("tiger.heard")
 LOG_FILE = "tiger_log.txt"
+FOLLOWUP_S = 5      # after "Tiger" alone (or an unfinished command), keep listening this long
 
 M_TO_YD = 1.09361
 M_TO_FT = 3.28084
@@ -56,6 +57,7 @@ class Tiger:
         self.spotify = SpotifyWeb(base_dir)
         self.playlists = self.spotify.cached_playlists()   # [{name, uri}], refreshed online
         self.ducker = None                  # music.Ducker, set in main()
+        self._followup = None               # (unfinished wake-word sentence, deadline)
         self._playlists_checked = 0
         self._spotify_token_mtime = None
         self.vocab = Vocabulary.build(cfg.get("wake_word", "tiger"),
@@ -211,11 +213,27 @@ class Tiger:
         cmd = self.vocab.parse(text)
         # tiger_log.txt keeps only sentences that contain the wake word, not room conversation.
         woke = self.vocab.wake_word in text.split()
+        follow = self._followup
+        self._followup = None
+        if cmd is None and not woke and follow and time.monotonic() < follow[1]:
+            # "Tiger ... (waits for the music to dip) ... pause": the first part ended at the
+            # pause, so this sentence finishes it.
+            for joined in (f"{follow[0]} {text}", f"{self.vocab.wake_word} {text}"):
+                cmd = self.vocab.parse(joined)
+                if cmd is not None:
+                    text, woke = joined, True
+                    break
         if cmd is None:
             log.debug("Ignored: %r (%.2f)", text, conf)
             if woke:
-                heard_log.info("heard %r (%.2f): not a command I know", text, conf)
+                heard_log.info("heard %r (%.2f): not a command (yet); listening %ds for the rest",
+                               text, conf, FOLLOWUP_S)
+                self._followup = (text, time.monotonic() + FOLLOWUP_S)
+                if self.ducker is not None:
+                    self.ducker.hold("listening", FOLLOWUP_S)
             return
+        if self.ducker is not None:
+            self.ducker.release("listening", after=0.6)
         min_conf = self.cfg.get("min_confidence", 0.55)
         if conf < min_conf:
             print(f"  heard '{text}' but not sure ({conf:.2f} < {min_conf}); ignoring")

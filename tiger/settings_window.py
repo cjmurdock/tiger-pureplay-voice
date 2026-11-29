@@ -1397,8 +1397,7 @@ class SettingsWindow:
     def _launch_tiger(self):
         bat = os.path.join(self.base_dir, "run_tiger.bat")
         if sys.platform == "win32" and os.path.exists(bat):
-            subprocess.Popen(["cmd", "/c", "start", "Tiger", "/min", bat], cwd=self.base_dir,
-                             creationflags=0x08000000)    # CREATE_NO_WINDOW
+            config_store.launch_tiger(self.base_dir)
 
     # ------------------------------------------------------------------ housekeeping
     def on_tab_changed(self, _):

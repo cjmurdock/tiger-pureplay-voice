@@ -178,3 +178,14 @@ def tiger_is_running(base_dir):
             return True
     st = read_status(base_dir)
     return bool(st and st.get("running") and time.time() - st.get("updated", 0) < 8)
+
+def launch_tiger(base_dir):
+    """Start Tiger minimized in its own window (run_tiger.bat). The window title must be
+    quoted for "start": unquoted, "start Tiger" opens the tiger\\ folder in Explorer instead."""
+    import subprocess
+    bat = os.path.join(base_dir, "run_tiger.bat")
+    if sys.platform != "win32" or not os.path.exists(bat):
+        return False
+    subprocess.Popen(f'cmd /c start "Tiger" /min "{bat}"', cwd=base_dir,
+                     creationflags=0x08000000)     # CREATE_NO_WINDOW (for cmd itself)
+    return True

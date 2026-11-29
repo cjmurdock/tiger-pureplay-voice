@@ -223,7 +223,12 @@ class SpotifyWeb:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 raw = r.read()
-                return json.loads(raw) if raw else None
+                if not raw:
+                    return None
+                try:
+                    return json.loads(raw)
+                except ValueError:      # some player commands answer 200 with a non-JSON body
+                    return None
         except urllib.error.HTTPError as e:
             try:
                 err = (json.loads(e.read() or b"{}") or {}).get("error") or {}

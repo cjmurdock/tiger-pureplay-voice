@@ -382,6 +382,7 @@ def run(base_dir, zip_path=None, assume_yes=False):
     if was_running and (assume_yes or _ask("Start Tiger again now? [Y/n] ")):
         bat = os.path.join(base_dir, "run_tiger.bat")
         if sys.platform == "win32" and os.path.exists(bat):
-            subprocess.Popen(["cmd", "/c", "start", "Tiger", "/min", bat], cwd=base_dir)
+            from .config_store import launch_tiger
+            launch_tiger(base_dir)
             print("Tiger is starting (minimized).")
     return 0
