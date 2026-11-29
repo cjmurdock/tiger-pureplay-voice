@@ -66,6 +66,7 @@ ignores polite filler, so these all work the same:
 | Other | switch hands · mute |
 | Questions | how far · what's the yardage · how am I doing · what club am I hitting |
 | Lights (Home Assistant) | lights down · dim the lights · lights up |
+| LED strip (Home Assistant) | lights on · lights off · lights blue · make the lights warm white · lights fifty percent · lights brighter · lights dimmer — "led", "strip" and "light strip" work too. "Lights up / lights down / dim the lights / brighten the lights" are the room-light presets (`light_entity`). |
 | Tiger's voice | switch to Linda · use Mark · change your voice to Richard · let me hear Zira · next voice · what voices do you have |
 | Voice speed / volume | talk faster · talk slower · slow down · speak up · louder · quieter · not so loud |
 | Settings window | settings · open settings · show me the settings · close settings |
@@ -162,6 +163,8 @@ Liam"); Tiger reads that list when it starts.
   don't land, run `python tiger.py --list-windows` and put part of Pureplay's window title here.
 - **`home_assistant`**: set `enabled` to true, plus your URL, a long-lived access token (HA profile >
   Security) and the light entity. `auto_dim_on_round_start` dims the room when a round starts.
+  `led_entity` is the LED strip (e.g. `light.sim_led_strip`); leave it empty if you don't have one.
+  Strip colours: red, green, blue, white, warm white, yellow, orange, purple, pink, magenta, teal, cyan.
 
 ## Troubleshooting
 

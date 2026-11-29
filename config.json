@@ -81,6 +81,7 @@
     "url": "http://homeassistant.local:8123",
     "token": "",
     "light_entity": "light.golf_sim",
+    "led_entity": "",
     "dim_brightness_pct": 15,
     "bright_brightness_pct": 100,
     "auto_dim_on_round_start": false,

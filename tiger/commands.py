@@ -9,6 +9,8 @@ Pure Python with no Windows or audio dependencies, so it can be tested anywhere.
 """
 from dataclasses import dataclass, field
 
+from .home_assistant import COLOURS
+
 ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
         "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
         "seventeen", "eighteen", "nineteen"]
@@ -175,6 +177,47 @@ FILLERS = ("could you would you can you will you please give me a an the get i i
            "of yeah yes alright right left up down club clubs yards yard degrees degree "
            "aim move turn point me more show open close hide see bring").split()
 
+# The LED strip (Home Assistant). Saying one of these words means the strip, not the room lights.
+LED_WORDS = {"led", "leds", "strip", "strips", "accent"}
+LED_TARGETS = ["led", "leds", "the led", "the leds", "led lights", "the led lights",
+               "strip", "the strip", "light strip", "the light strip", "strip lights",
+               "the strip lights", "accent lights", "the accent lights",
+               "light", "the light", "lights", "the lights"]
+# The strip is the sim's only light, so plain "light"/"lights" also means the strip -
+# except the room-light presets ("lights up/down", "dim/brighten the lights").
+LIGHT_WORDS = {"light", "lights"}
+ROOM_PRESET_WORDS = {"up", "down", "dim", "brighten", "bright", "darker"}
+LED_PERCENTS = list(range(1, 10)) + list(range(10, 101, 5))
+
+
+def find_colour(text):
+    """The LED colour named in text ("warm white" before "white"), or None."""
+    padded = f" {text} "
+    for name in sorted(COLOURS, key=len, reverse=True):
+        if f" {name} " in padded:
+            return name
+    return None
+
+
+def led_examples():
+    ex = []
+    for t in LED_TARGETS:
+        ex += [f"{t} on", f"{t} off", f"turn on {t}", f"turn off {t}", f"turn {t} on",
+               f"turn {t} off", f"{t} brighter", f"{t} dimmer", f"{t} up", f"{t} down",
+               f"make {t} brighter", f"make {t} dimmer", f"dim {t}", f"brighten {t}",
+               f"turn {t} up", f"turn {t} down"]
+        for c in COLOURS:
+            ex += [f"{t} {c}", f"make {t} {c}", f"turn {t} {c}", f"set {t} to {c}",
+                   f"change {t} to {c}"]
+        for n in LED_PERCENTS:
+            for w in number_phrases(n):
+                ex += [f"{t} {w} percent", f"{t} to {w} percent", f"{t} brightness {w}",
+                       f"set {t} to {w} percent"]
+    for c in COLOURS:
+        ex += [f"lights {c}", f"make the lights {c}", f"turn the lights {c}",
+               f"set the lights to {c}"]
+    return ex
+
 # Example sentences fed to the recogniser so it learns natural word orders.
 PREFIXES = ["", "give me a", "give me the", "could you give me a", "can you give me a",
             "can i get a", "can i have a", "let me get a", "let me have a", "i'll take a",
@@ -217,7 +260,9 @@ def reserved_words():
     return set(FILLERS) | set(CLUB_LOOKUP) | NUMBER_WORDS | LITTLE | LOTS | \
         {w for phrases, _ in HOTKEY_INTENTS for p in phrases for w in p.split()} | \
         {w for c in CLUB_LOOKUP for w in c.split()} | VOICE_CUES | TALK_WORDS | \
-        {"settings", "setting", "voice", "voices", "louder", "quieter", "faster", "slower"}
+        {"settings", "setting", "voice", "voices", "louder", "quieter", "faster", "slower"} | \
+        LED_WORDS | {w for c in COLOURS for w in c.split()} | \
+        {"percent", "brightness", "brighter", "dimmer"}
 
 
 # Everyday words that would wake Tiger by accident if used as the wake word.
@@ -315,6 +360,7 @@ class Vocabulary:
                "turn the lights up", "lights on", "lights off", "brighten the lights",
                "go to sleep", "stop listening", "wake up", "start listening", "help",
                "what can you do", "thanks", "thank you"]
+        ex += led_examples()
         for n in range(20, 351):
             for w in number_phrases(n):
                 ex += [f"club for {w}", f"club for {w} yards", f"what should i hit from {w}",
@@ -377,6 +423,15 @@ def interpret(tokens, voices=None):
     if _has(text, "help", "what can you do"):
         return C("help")
 
+    # LED strip (Home Assistant): "strip"/"led" words, or a colour with "lights"
+    colour = find_colour(text)
+    room_preset = (toks & LIGHT_WORDS and toks & ROOM_PRESET_WORDS and not colour
+                   and find_number(tokens) is None)
+    if toks & LED_WORDS or (toks & LIGHT_WORDS and not room_preset):
+        led_cmd = _interpret_led(tokens, toks, colour)
+        if led_cmd:
+            return C("led", led_cmd)
+
     # lights (Home Assistant)
     if "lights" in toks or "light" in toks:
         if toks & {"down", "dim", "off", "darker"}:
@@ -437,6 +492,24 @@ def interpret(tokens, voices=None):
     for phrases, name in HOTKEY_INTENTS[10:]:
         if _has(text, *phrases):
             return C("hotkey", name)
+    return None
+
+
+def _interpret_led(tokens, toks, colour):
+    """("off"|"on", None), ("colour", name), ("brightness", pct) or ("step", +-pct); or None."""
+    if "off" in toks:
+        return ("off", None)
+    if colour:
+        return ("colour", colour)
+    n = find_number(tokens)
+    if n is not None and 1 <= n <= 100:
+        return ("brightness", n)
+    if toks & {"brighter", "brighten", "up"}:
+        return ("step", 25)
+    if toks & {"dimmer", "dim", "down", "darker"}:
+        return ("step", -25)
+    if "on" in toks:
+        return ("on", None)
     return None
 
 

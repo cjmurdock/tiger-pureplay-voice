@@ -462,6 +462,22 @@ class Tiger:
             log.warning("Home Assistant call failed: %s", e)
             self.speaker.say("I couldn't reach Home Assistant.")
 
+    async def do_led(self, arg):
+        ha = self.cfg.get("home_assistant", {})
+        if not ha.get("enabled") or not (ha.get("led_entity") or ha.get("light_entity")):
+            self.speaker.say("The lights aren't set up in my config.")
+            return
+        if not ha.get("led_entity"):
+            ha = dict(ha, led_entity=ha["light_entity"])  # no strip: use the room light
+        from .home_assistant import led
+        action, value = arg
+        try:
+            await asyncio.to_thread(led, ha, action, value)
+            self.speaker.beep()
+        except Exception as e:
+            log.warning("Home Assistant call failed: %s", e)
+            self.speaker.say("I couldn't reach Home Assistant.")
+
     async def do_sleep(self, _):
         self.sleeping = True
         self.speaker.say(f"Going quiet. Say {self.vocab.wake_word} wake up to bring me back.")
