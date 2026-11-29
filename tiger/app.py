@@ -16,6 +16,8 @@ from . import music
 from .spotify_web import SpotifyWeb, SpotifyError, speakable
 
 log = logging.getLogger("tiger")
+heard_log = logging.getLogger("tiger.heard")
+LOG_FILE = "tiger_log.txt"
 
 M_TO_YD = 1.09361
 M_TO_FT = 3.28084
@@ -207,16 +209,23 @@ class Tiger:
     # ---------- recognised speech ----------
     async def handle_text(self, text, conf):
         cmd = self.vocab.parse(text)
+        # tiger_log.txt keeps only sentences that contain the wake word, not room conversation.
+        woke = self.vocab.wake_word in text.split()
         if cmd is None:
             log.debug("Ignored: %r (%.2f)", text, conf)
+            if woke:
+                heard_log.info("heard %r (%.2f): not a command I know", text, conf)
             return
         min_conf = self.cfg.get("min_confidence", 0.55)
         if conf < min_conf:
             print(f"  heard '{text}' but not sure ({conf:.2f} < {min_conf}); ignoring")
+            heard_log.info("heard %r (%.2f): not sure enough (needs %.2f), ignored", text, conf, min_conf)
             return
         if self.sleeping and cmd.action != "wake":
+            heard_log.info("heard %r (%.2f): asleep, ignored", text, conf)
             return
         print(f"> {text}   ({conf:.2f})")
+        heard_log.info("heard %r (%.2f) -> %s %s", text, conf, cmd.action, cmd.arg if cmd.arg is not None else "")
         handler = getattr(self, f"do_{cmd.action}", None)
         if handler is None:
             log.warning("No handler for %s", cmd.action)
@@ -614,9 +623,17 @@ class Tiger:
         title = await self._start_spotify_locally()
         if title is None:
             return
-        if music.now_playing_from_title(title) is None:
+        playing = self.music_is_playing()
+        log.info("Music: play (playing: %s, window: %r)", playing, title)
+        if not playing:
             music.media_key("play_pause")
         self.speaker.beep()
+
+    def music_is_playing(self):
+        """Is Spotify making sound on this PC? (Its sound level, else its window title.)"""
+        if self.ducker is not None and self.ducker.spotify_found:
+            return self.ducker.music_playing()
+        return music.now_playing_from_title(music.spotify_window_title()) is not None
 
     async def music_pause(self, _, m):
         web = self._web()
@@ -626,7 +643,9 @@ class Tiger:
                 await asyncio.to_thread(web.pause)
             self.speaker.beep()
             return
-        if music.now_playing_from_title(music.spotify_window_title()):
+        playing = self.music_is_playing()
+        log.info("Music: pause (playing: %s, window: %r)", playing, music.spotify_window_title())
+        if playing:
             music.media_key("play_pause")
         self.speaker.beep()
 
@@ -963,6 +982,17 @@ def main(argv=None):
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("websockets").setLevel(logging.WARNING)
+    try:
+        # tiger_log.txt: what Tiger heard and did, plus warnings, for checking afterwards.
+        log_path = os.path.join(base_dir, LOG_FILE)
+        if os.path.exists(log_path) and os.path.getsize(log_path) > 512 * 1024:
+            os.replace(log_path, log_path + ".old")
+        fh = logging.FileHandler(log_path, encoding="utf-8")
+        fh.setLevel(logging.INFO)
+        fh.setFormatter(logging.Formatter("%(asctime)s %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S"))
+        logging.getLogger().addHandler(fh)
+    except OSError:
+        pass
 
     if args.list_mics:
         from .audio import list_mics

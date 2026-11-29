@@ -147,11 +147,16 @@ def spotify_window_title():
                 found.append(buf.value)
         return True
     user32.EnumWindows(cb, 0)
-    # The main window is the one with a real title (Spotify also has hidden helper windows).
-    for t in found:
-        if t.lower() not in ("default ime", "msctfime ui") and not t.startswith("GDI+"):
-            if " - " in t or t.lower() in IDLE_TITLES:
-                return t
+    # The main window is the one with a real title (Spotify also has hidden helper windows,
+    # some named "Spotify"). A playing title ("Artist - Song") wins over an idle one.
+    real = [t for t in found if t.lower() not in ("default ime", "msctfime ui")
+            and not t.startswith("GDI+")]
+    for t in real:
+        if " - " in t:
+            return t
+    for t in real:
+        if t.lower() in IDLE_TITLES:
+            return t
     return "" if found else None
 
 
@@ -234,6 +239,8 @@ class Ducker:
         self._current = None              # volume we last set (0-1)
         self._sessions = []               # Spotify's audio sessions
         self._chat = None                 # the voice-chat session being watched
+        self._spotify_meters = []         # Spotify's level meters (is it making sound?)
+        self._spotify_sound_at = 0.0      # last time Spotify made any sound
         self._last_scan = 0
         self.available = IS_WINDOWS
         self.error = None
@@ -325,6 +332,12 @@ class Ducker:
             elif want and key == want:
                 chat = s
         self._sessions = sessions
+        self._spotify_meters = []
+        for s in sessions:
+            try:
+                self._spotify_meters.append(_meter(s))
+            except Exception:
+                pass
         self._chat = _meter(chat) if chat is not None else None
         self.spotify_found = bool(sessions)
 
@@ -366,6 +379,12 @@ class Ducker:
                     self._scan(m)
                     if self._current is not None and self._sessions:
                         self._set(self._current)    # a new Spotify session starts at full volume
+                for meter in self._spotify_meters:
+                    try:
+                        if float(meter.GetPeakValue()) > 0.0005:
+                            self._spotify_sound_at = now
+                    except Exception:
+                        self._last_scan = 0
                 if self._chat is not None and m["duck_for_chat"]:
                     try:
                         level = float(self._chat.GetPeakValue())
@@ -404,8 +423,13 @@ class Ducker:
         except Exception:
             pass
 
+    def music_playing(self, within=1.5):
+        """True if Spotify made any sound in the last `within` seconds."""
+        return time.monotonic() - self._spotify_sound_at < within
+
     def snapshot(self):
         return {"available": self.available, "error": self.error,
+                "music_playing": self.music_playing(),
                 "spotify_found": self.spotify_found, "chat_watched": self._chat is not None,
                 "chat_active": self.chat_active, "ducked": self._current is not None and
                 self._ducked(settings(self.get_cfg()), time.monotonic())}
