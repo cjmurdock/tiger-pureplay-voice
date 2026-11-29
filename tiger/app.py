@@ -887,10 +887,74 @@ class Tiger:
         await asyncio.sleep(0.5)
         await asyncio.to_thread(keys.focus_window, self.cfg.get("game_window_title", "Pureplay"))
 
+    # ---------- the voice commands PDF ----------
+    COMMANDS_PDF = "Tiger_Voice_Commands.pdf"
+    # Window titles: readers show the file name, Edge/Chrome show the PDF's own title.
+    COMMANDS_TITLES = ("Tiger_Voice_Commands", "Tiger Voice Commands")
+
+    def commands_window(self):
+        for t in self.COMMANDS_TITLES:
+            hwnd = keys.find_window_containing(t)
+            if hwnd:
+                return hwnd
+        return None
+
+    def commands_pdf(self):
+        """docs/Tiger_Voice_Commands.pdf (kept current by the updater), else an older copy
+        in the Tiger folder itself."""
+        for path in (os.path.join(self.base_dir, "docs", self.COMMANDS_PDF),
+                     os.path.join(self.base_dir, self.COMMANDS_PDF)):
+            if os.path.isfile(path):
+                return path
+        return None
+
+    async def do_commands_open(self, _):
+        hwnd = self.commands_window()
+        if hwnd:
+            keys.bring_to_front(hwnd)
+            self.speaker.say("Here are the commands.")
+            return
+        path = self.commands_pdf()
+        if not path:
+            self.speaker.say("I couldn't find the commands file.")
+            self.status(f"Couldn't find {self.COMMANDS_PDF} in {self.base_dir}\\docs")
+            return
+        try:
+            os.startfile(path)                  # opens in the default PDF viewer
+        except (OSError, AttributeError) as e:
+            self.status(f"Couldn't open the commands: {e}")
+            self.speaker.say("I couldn't open the commands.")
+            return
+        self.speaker.say("Here are the commands.")
+        for _ in range(40):                     # bring it in front of Pureplay once it appears
+            await asyncio.sleep(0.25)
+            hwnd = self.commands_window()
+            if hwnd:
+                keys.bring_to_front(hwnd)
+                break
+
+    async def do_commands_close(self, _):
+        hwnd = self.commands_window()
+        if not hwnd:
+            self.speaker.say("The commands aren't open.")
+            return
+        # Ctrl+W closes just this document (a browser tab, or the file in a PDF reader), so
+        # other tabs in the same browser window stay open.
+        keys.bring_to_front(hwnd)
+        await asyncio.sleep(0.3)
+        if keys.foreground_window() == hwnd:
+            await asyncio.to_thread(keys.press, "ctrl+w")
+        else:
+            keys.close_window(hwnd)
+        self.speaker.say("Closing the commands.")
+        await asyncio.sleep(0.5)
+        await asyncio.to_thread(keys.focus_window, self.cfg.get("game_window_title", "Pureplay"))
+
     async def do_help(self, _):
         self.speaker.say("Just ask naturally. For example: give me a seven iron, aim a little left, "
                          "aim at the pin, what should I hit from one fifty, take a mulligan, "
-                         "do a flyover, how far, how am I doing, or talk faster.")
+                         "do a flyover, how far, how am I doing, or talk faster. "
+                         "Say show the commands to see them all.")
 
     # ---------- game events ----------
     async def on_event(self, name, data):

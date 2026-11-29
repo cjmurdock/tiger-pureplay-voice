@@ -118,6 +118,8 @@ SECTIONS = [
         ("Room presets", ["lights down", "dim the lights", "lights up"], "Dim / full brightness"),
         ("Pause / resume", ["go to sleep", "stop listening", "wake up"], "Only 'wake up' works while asleep"),
         ("Help", ["help", "what can you do"], "Tiger reads a few examples"),
+        ("This command list", ["show the commands", "what can I say", "close the commands"],
+         "Opens or closes this PDF"),
     ]),
     ("Tiger's voice and settings", [
         ("Pick a voice", ["switch to Linda", "use Mark", "change your voice to Richard", "let me hear Zira"],

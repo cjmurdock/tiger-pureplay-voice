@@ -385,6 +385,18 @@ SETTINGS_EXAMPLES = ["settings", "open settings", "open the settings", "open you
                      "go to settings", "settings please", "the settings",
                      "close settings", "close the settings", "hide settings", "hide the settings",
                      "close your settings", "shut the settings", "exit settings"]
+# Open (or close) the voice commands PDF.
+COMMAND_WORDS = {"commands", "command"}
+COMMANDS_EXAMPLES = []
+for _t in ("the commands", "the voice commands", "the command list", "the list of commands",
+           "your commands", "commands", "voice commands", "command list", "the command card"):
+    COMMANDS_EXAMPLES += [f"show {_t}", f"show me {_t}", f"open {_t}", f"pull up {_t}",
+                          f"bring up {_t}", f"let me see {_t}", f"close {_t}", f"hide {_t}"]
+COMMANDS_EXAMPLES += ["commands", "voice commands", "command list", "list of commands",
+                      "what are the commands", "what are your commands", "what commands are there",
+                      "what can i say", "list the commands", "commands please",
+                      "show me what i can say", "shut the commands", "put the commands away"]
+CLOSE_WORDS = {"close", "hide", "exit", "shut", "dismiss", "away"}
 VOICE_NAME_PREFIXES = ["", "switch to", "switch voice to", "switch the voice to", "change to",
                        "change voice to", "change your voice to", "change the voice to",
                        "use", "use the voice", "try", "let me hear", "talk like", "voice",
@@ -396,7 +408,7 @@ def reserved_words():
     return set(FILLERS) | set(CLUB_LOOKUP) | NUMBER_WORDS | LITTLE | LOTS | \
         {w for phrases, _ in HOTKEY_INTENTS for p in phrases for w in p.split()} | \
         {w for c in CLUB_LOOKUP for w in c.split()} | VOICE_CUES | TALK_WORDS | \
-        {"settings", "setting", "voice", "voices", "louder", "quieter", "faster", "slower"} | \
+        {"settings", "setting", "commands", "command", "voice", "voices", "louder", "quieter", "faster", "slower"} | \
         LED_WORDS | {w for c in COLOURS for w in c.split()} | \
         {"percent", "brightness", "brighter", "dimmer"} | MUSIC_WORDS | \
         {"play", "pause", "unpause", "resume", "shuffle", "playing", "louder", "quieter"}
@@ -464,6 +476,7 @@ class Vocabulary:
         ex += music_examples(v.playlists)
         ex += VOICE_EXAMPLES
         ex += SETTINGS_EXAMPLES
+        ex += COMMANDS_EXAMPLES
         for word in v.voices:
             for p in VOICE_NAME_PREFIXES:
                 ex.append(f"{p} {word}".strip())
@@ -550,6 +563,12 @@ def interpret(tokens, voices=None, playlists=None):
         if toks & {"close", "hide", "exit", "shut", "dismiss"}:
             return C("settings_close")
         return C("settings_open")
+
+    # The voice commands PDF
+    if toks & COMMAND_WORDS or _has(text, "what can i say", "what i can say"):
+        if toks & CLOSE_WORDS:
+            return C("commands_close")
+        return C("commands_open")
 
     # Music (Spotify). Checked before Tiger's own voice so "music louder" isn't Tiger's volume.
     music_cmd = _interpret_music(text, tokens, toks, playlists or {})

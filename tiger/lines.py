@@ -48,7 +48,10 @@ FIXED = [
     "That's as fast as I go.", "That's as slow as I go.", "Faster.", "Slower.",
     "That's as loud as I go.", "That's as quiet as I go.", "Louder.", "Quieter.",
     "Here are the settings.", "I couldn't open the settings.", "Opening settings.",
-    "The settings aren't open.", "Closing settings.", "In the hole!", "Out of bounds.", "Water.",
+    "The settings aren't open.", "Closing settings.", "Here are the commands.",
+    "I couldn't find the commands file.", "I couldn't open the commands.",
+    "The commands aren't open.", "Closing the commands.", "Say show the commands to see them all.",
+    "In the hole!", "Out of bounds.", "Water.",
     "Lost.", "Just ask naturally.",
     "For example: give me a seven iron, aim a little left, aim at the pin, what should I hit from "
     "one fifty, take a mulligan, do a flyover, how far, how am I doing, or talk faster.",

@@ -74,6 +74,7 @@ ignores polite filler, so these all work the same:
 | Voice speed / volume | talk faster · talk slower · slow down · speak up · louder · quieter · not so loud |
 | Settings window | settings · open settings · show me the settings · close settings |
 | Tiger itself | go to sleep · wake up · help |
+| Command list (this PDF) | show the commands · show me the voice commands · what can I say · close the commands — opens `docs/Tiger_Voice_Commands.pdf` in your PDF viewer; "close" closes just that tab or document |
 
 Voice names are the ones installed on the PC (Tiger reads them at startup). Voice, speed and volume
 changes are saved to config.json, so they stick. Speed moves one step and volume 10% at a time.

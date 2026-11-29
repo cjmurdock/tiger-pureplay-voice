@@ -118,6 +118,14 @@ if IS_WINDOWS:
 
     def close_window(hwnd):
         return bool(user32.PostMessageW(hwnd, 0x0010, 0, 0))     # WM_CLOSE
+
+    def foreground_window():
+        return user32.GetForegroundWindow()
+
+    def find_window_containing(text):
+        """A visible window whose title contains text (any case), including Tiger's own."""
+        text = text.lower()
+        return next((h for h, t in list_windows() if text in t.lower()), None)
 else:
     def _key_event(name, up):
         log.info("[not Windows] key %s %s", name, "up" if up else "down")
@@ -139,6 +147,12 @@ else:
 
     def close_window(hwnd):
         return False
+
+    def foreground_window():
+        return None
+
+    def find_window_containing(text):
+        return None
 
 
 def press(combo, hold=0.06, dry_run=False):
