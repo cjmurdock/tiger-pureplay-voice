@@ -1204,6 +1204,9 @@ class SettingsWindow:
         d = ms.get("ducker") or {}
         if d.get("error"):
             return d["error"]
+        if ms.get("installed") is False:
+            return ("The Spotify app isn't installed on this PC. Get it from spotify.com/download "
+                    "or the Microsoft Store, then sign in.")
         parts = ["Spotify is open" if d.get("spotify_found") else "Spotify isn't playing on this PC"]
         if d.get("chat_watched"):
             parts.append("watching voice chat")

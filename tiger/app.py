@@ -495,7 +495,7 @@ class Tiger:
         m = music.settings(self.cfg)
         d = self.ducker.snapshot() if self.ducker else {}
         tok = self.spotify._load() or {}
-        return {"enabled": m["enabled"], "ducker": d,
+        return {"enabled": m["enabled"], "ducker": d, "installed": music.spotify_installed(),
                 "spotify_user": tok.get("user") if tok.get("refresh_token") else None,
                 "playlists": len(self.playlists)}
 
@@ -563,7 +563,9 @@ class Tiger:
         if dev:
             return dev
         if not m["spotify_device"] and not music.spotify_running():
-            music.start_spotify()
+            if not music.start_spotify():
+                self.speaker.say("Spotify isn't installed on this PC.")
+                return None
         for _ in range(15):
             await asyncio.sleep(1)
             dev = await asyncio.to_thread(web.find_device, m["spotify_device"])

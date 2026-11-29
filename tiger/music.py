@@ -170,9 +170,30 @@ def spotify_running():
     return any((p.info["name"] or "").lower() == SPOTIFY_EXE for p in psutil.process_iter(["name"]))
 
 
-def start_spotify():
-    """Open the Spotify app (minimized if Windows allows). Returns True if asked to start."""
+def spotify_installed():
+    """True if the Spotify desktop app is installed (spotify.com installer or Microsoft Store).
+    Without it, opening a spotify: link sends Windows to the Store, so check first."""
     if not IS_WINDOWS:
+        return False
+    if os.path.exists(os.path.join(os.environ.get("APPDATA", ""), "Spotify", "Spotify.exe")):
+        return True
+    packages = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Packages")
+    try:
+        if any(n.lower().startswith("spotifyab.spotifymusic_") for n in os.listdir(packages)):
+            return True
+    except OSError:
+        pass
+    try:
+        import winreg
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"spotify\shell\open\command"))
+        return True
+    except OSError:
+        return False
+
+
+def start_spotify():
+    """Open the Spotify app (minimized if Windows allows). Returns False if it isn't installed."""
+    if not IS_WINDOWS or not spotify_installed():
         return False
     try:
         os.startfile("spotify:")
