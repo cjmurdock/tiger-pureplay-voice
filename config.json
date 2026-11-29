@@ -86,5 +86,20 @@
     "bright_brightness_pct": 100,
     "auto_dim_on_round_start": false,
     "auto_brighten_on_round_end": false
+  },
+  "music": {
+    "enabled": false,
+    "volume": 60,
+    "duck_to": 25,
+    "duck_on_wake_word": true,
+    "duck_while_tiger_talks": true,
+    "duck_for_chat": true,
+    "chat_channel": "",
+    "chat_threshold": 0.04,
+    "fade_down_s": 0.25,
+    "fade_up_s": 1.2,
+    "hold_s": 0.8,
+    "spotify_client_id": "",
+    "spotify_device": ""
   }
 }

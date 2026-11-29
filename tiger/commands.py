@@ -218,6 +218,111 @@ def led_examples():
                f"set the lights to {c}"]
     return ex
 
+# Music (Spotify on this PC). These words mean a command is about the music.
+MUSIC_WORDS = {"music", "song", "songs", "track", "tracks", "tune", "tunes", "spotify",
+               "playlist", "playlists", "album", "jams"}
+SONG_WORDS = {"song", "track", "tune"}
+PLAYLIST_SKIP = {"play", "put", "on", "shuffle", "my", "the", "a", "some", "playlist", "please",
+                 "could", "you", "can", "would", "list", "me", "of", "for", "us", "let's", "hey",
+                 "now", "music", "queue", "up", "start", "and"}
+LIKED_PHRASES = ["liked songs", "my liked songs", "my likes", "my favorites", "my favourites",
+                 "liked music"]
+MUSIC_EXAMPLES = [
+    "play music", "play some music", "play the music", "start the music", "resume the music",
+    "music on", "turn on the music", "turn the music on", "put some music on", "play", "resume",
+    "unpause", "unpause the music", "pause", "pause the music", "pause music", "stop the music",
+    "music off", "turn off the music", "turn the music off", "kill the music", "mute the music",
+    "next song", "skip this song", "skip the song", "skip song", "next track", "skip this track",
+    "change the song", "different song", "new song", "another song", "previous song",
+    "last song", "go back a song", "previous track", "back a song", "play the last song",
+    "what song is this", "what's playing", "what is playing", "who is this", "who's this",
+    "who sings this", "what's this song", "what is this song", "which song is this",
+    "name this song", "who is singing",
+    "like this song", "i like this song", "i love this song", "save this song",
+    "like this track", "add this song to my liked songs", "add this to my liked songs",
+    "shuffle", "shuffle on", "shuffle off", "turn on shuffle", "turn off shuffle",
+    "turn shuffle on", "turn shuffle off", "stop shuffling", "shuffle the music",
+    "music louder", "music quieter", "turn the music up", "turn the music down",
+    "turn up the music", "turn down the music", "make the music louder",
+    "make the music quieter", "music up", "music down", "louder music", "quieter music",
+    "lower the music", "raise the music", "crank the music", "music softer",
+    "play my liked songs", "play liked songs", "shuffle my liked songs", "play my likes",
+    "play my favorites", "shuffle my favorites",
+]
+
+
+def playlist_words(name):
+    """How a playlist name is spoken: lowercase words, digits read out ("Golf 2024" ->
+    "golf two thousand twenty four" is too long, so numbers over 999 are dropped)."""
+    import re
+    text = name.lower().replace("&", " and ").replace("+", " and ")
+    words = []
+    for w in re.findall(r"[a-z0-9']+", text):
+        w = w.strip("'")
+        if not w:
+            continue
+        if w.isdigit():
+            if int(w) < 1000:
+                words.extend(number_phrases(int(w))[0].split())
+            continue
+        if w[:-1].isdigit() and w.endswith("s") and int(w[:-1]) % 10 == 0 and 10 < int(w[:-1]) < 100:
+            words.append(TENS[int(w[:-1]) // 10][:-1] + "ies")     # "90s" -> "nineties"
+            continue
+        if any(ch.isdigit() for ch in w):
+            continue
+        words.append(w)
+    return words
+
+
+def playlist_lookup(names):
+    """{spoken form: playlist name} for playlists that have something sayable."""
+    out = {}
+    for n in names:
+        words = playlist_words(n)
+        if words:
+            out.setdefault(" ".join(words), n)
+    return out
+
+
+def match_playlist(tokens, playlists):
+    """The playlist named in tokens (best word overlap), or None. playlists: {spoken: name}."""
+    said = {t for t in tokens if t not in PLAYLIST_SKIP}
+    if not said or not playlists:
+        return None
+    best, best_score, hits = None, (0, 0), []
+    for spoken, name in playlists.items():
+        words = [w for w in spoken.split() if w not in PLAYLIST_SKIP] or spoken.split()
+        hit = sum(1 for w in set(words) if w in said)
+        if not hit:
+            continue
+        hits.append(name)
+        extra = len(said - set(spoken.split()))
+        score = (hit / len(set(words)) - 0.1 * extra, hit)
+        if score > best_score:
+            best, best_score = name, score
+    if best_score[0] >= 0.5 or (len(hits) == 1 and not said - {w for w in best_word_set(best, playlists)}):
+        return best
+    return None
+
+
+def best_word_set(name, playlists):
+    return {w for spoken, n in playlists.items() if n == name for w in spoken.split()}
+
+
+def music_examples(playlists):
+    ex = list(MUSIC_EXAMPLES)
+    for spoken in playlists:
+        ex += [f"play {spoken}", f"play my {spoken}", f"play my {spoken} playlist",
+               f"play the {spoken} playlist", f"play {spoken} playlist", f"put on {spoken}",
+               f"put on my {spoken} playlist", f"shuffle {spoken}", f"shuffle my {spoken}",
+               f"shuffle my {spoken} playlist", f"play some {spoken}"]
+    for n in range(5, 101, 5):
+        for w in number_phrases(n):
+            ex += [f"music volume {w}", f"music to {w} percent", f"music volume {w} percent",
+                   f"set the music to {w} percent"]
+    return ex
+
+
 # Example sentences fed to the recogniser so it learns natural word orders.
 PREFIXES = ["", "give me a", "give me the", "could you give me a", "can you give me a",
             "can i get a", "can i have a", "let me get a", "let me have a", "i'll take a",
@@ -262,7 +367,8 @@ def reserved_words():
         {w for c in CLUB_LOOKUP for w in c.split()} | VOICE_CUES | TALK_WORDS | \
         {"settings", "setting", "voice", "voices", "louder", "quieter", "faster", "slower"} | \
         LED_WORDS | {w for c in COLOURS for w in c.split()} | \
-        {"percent", "brightness", "brighter", "dimmer"}
+        {"percent", "brightness", "brighter", "dimmer"} | MUSIC_WORDS | \
+        {"play", "pause", "unpause", "resume", "shuffle", "playing", "louder", "quieter"}
 
 
 # Everyday words that would wake Tiger by accident if used as the wake word.
@@ -317,11 +423,14 @@ class Vocabulary:
     wake_word: str = "tiger"
     examples: list = field(default_factory=list)
     voices: dict = field(default_factory=dict)     # spoken word -> voice name
+    playlists: dict = field(default_factory=dict)  # spoken form -> Spotify playlist name
 
     @classmethod
-    def build(cls, wake_word="tiger", voice_names=()):
-        v = cls(wake_word=wake_word.lower().strip(), voices=voice_words(voice_names))
+    def build(cls, wake_word="tiger", voice_names=(), playlist_names=()):
+        v = cls(wake_word=wake_word.lower().strip(), voices=voice_words(voice_names),
+                playlists=playlist_lookup(playlist_names))
         ex = v.examples
+        ex += music_examples(v.playlists)
         ex += VOICE_EXAMPLES
         ex += SETTINGS_EXAMPLES
         for word in v.voices:
@@ -382,7 +491,7 @@ class Vocabulary:
         words = [w for w in text.lower().split() if w != "[unk]"]
         for i in range(len(words) - 1, -1, -1):
             if words[i] == self.wake_word:
-                cmd = interpret(words[i + 1:], self.voices)
+                cmd = interpret(words[i + 1:], self.voices, self.playlists)
                 if cmd:
                     return cmd
         return None
@@ -393,10 +502,11 @@ def _has(text, *phrases):
     return any(f" {p} " in padded for p in phrases)
 
 
-def interpret(tokens, voices=None):
+def interpret(tokens, voices=None, playlists=None):
     """Map the words after the wake word to a Command, or None.
 
     voices: {spoken word: voice name} for the voices installed on this PC.
+    playlists: {spoken form: name} for the person's Spotify playlists.
     """
     if not tokens:
         return None
@@ -409,6 +519,11 @@ def interpret(tokens, voices=None):
         if toks & {"close", "hide", "exit", "shut", "dismiss"}:
             return C("settings_close")
         return C("settings_open")
+
+    # Music (Spotify). Checked before Tiger's own voice so "music louder" isn't Tiger's volume.
+    music_cmd = _interpret_music(text, tokens, toks, playlists or {})
+    if music_cmd:
+        return C(*music_cmd)
 
     # Tiger's own voice: which one, speed, volume
     voice_cmd = _interpret_voice(text, tokens, toks, voices or {})
@@ -510,6 +625,49 @@ def _interpret_led(tokens, toks, colour):
         return ("step", -25)
     if "on" in toks:
         return ("on", None)
+    return None
+
+
+def _interpret_music(text, tokens, toks, playlists):
+    """("music", (action, value)) for a music command, or None."""
+    M = lambda action, value=None: ("music", (action, value))
+    music = bool(toks & MUSIC_WORDS)
+    song = bool(toks & SONG_WORDS) or _has(text, "this song", "the song")
+    if _has(text, "what's playing", "what is playing", "who is this", "who's this", "who sings",
+            "who is singing", "what song", "which song", "name this song", "song is this",
+            "what's this song", "what is this song"):
+        return M("what")
+    if toks & {"like", "love", "save"} and (song or _has(text, "liked songs", "this")) \
+            and not toks & {"play", "shuffle", "put"}:
+        return M("like")
+    wants_play = bool(toks & {"play", "shuffle"}) or _has(text, "put on", "put some")
+    if wants_play:
+        shuffle = "shuffle" in toks
+        if _has(text, *LIKED_PHRASES):
+            return M("liked", shuffle)
+        name = match_playlist(tokens, playlists)
+        if name:
+            return M("playlist", (name, shuffle))
+    if "shuffle" in toks or "shuffling" in toks:
+        off = bool(toks & {"off", "stop", "no"}) or "shuffling" in toks and "stop" in toks
+        return M("shuffle", not off)
+    if "pause" in toks or (music and toks & {"stop", "off", "kill", "mute", "cut"}):
+        return M("pause")
+    if song and toks & {"next", "skip", "different", "another", "new", "change"}:
+        return M("next")
+    if song and toks & {"previous", "last", "back"}:
+        return M("previous")
+    if music and (toks & {"volume", "percent"} or find_number(tokens) is not None):
+        n = find_number(tokens)
+        if n is not None and 0 <= n <= 100:
+            return M("volume", n)
+    if music and toks & {"louder", "up", "raise", "crank", "higher"}:
+        return M("volume_step", 10)
+    if music and toks & {"quieter", "down", "softer", "lower"}:
+        return M("volume_step", -10)
+    if toks & {"resume", "unpause"} or tokens == ["play"] or \
+            (music and toks & {"play", "start", "on", "put"}):
+        return M("play")
     return None
 
 

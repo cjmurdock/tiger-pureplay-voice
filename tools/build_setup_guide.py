@@ -152,6 +152,9 @@ def story():
         "<b>Players</b>: how Tiger says each player's name. Pureplay names like \u201ccjmurdock\u201d can "
         "be said as a real name (\u201cCameron, you're up\u201d). Players appear once Tiger has seen "
         "them in a round, or type a name in yourself.",
+        "<b>Music</b>: let Tiger control Spotify, set the music volume and how far it's turned down "
+        "while someone talks, pick Pureplay's voice-chat channel, and connect Spotify for playlists "
+        "(see <i>Music with Spotify</i> below).",
         "<b>Status</b>: whether Tiger is running and how it's paired with Pureplay, a <b>Re-pair</b> "
         "button, and shortcuts to the Tiger folder and config.json.",
         "<b>Updates</b>: checks for a new version when the window opens. <b>Update now</b> installs it "
@@ -180,6 +183,26 @@ def story():
         "Volume can change freely. Any line not in the library is fetched the first time it's said and "
         "kept; with no internet, Tiger uses the Windows voice for it instead. Your key is saved only in "
         "your own config.json: don't share that file."])
+    s.append(Paragraph("Music with Spotify (optional)", H))
+    s.append(Paragraph("Tiger plays Spotify on the sim PC and turns it down whenever someone needs to be "
+                       "heard: the moment it hears \u201cTiger\u201d, while it talks, and during Pureplay "
+                       "party voice chat. Then it fades the music back up. Only Spotify's volume changes, "
+                       "never Pureplay's. Say \u201cTiger, play music\u201d, \u201cpause\u201d, "
+                       "\u201cnext song\u201d, \u201cwhat's playing\u201d or \u201cmusic louder\u201d.",
+                       BODY))
+    s.append(Spacer(1, 4))
+    s += bullets([
+        "<b>1.</b> Install the Spotify app on the sim PC and sign in. In Tiger Settings, open the "
+        "<b>Music</b> tab and tick <b>Let Tiger control Spotify on this PC</b>. Set the two sliders.",
+        "<b>2.</b> Voice chat: while someone in your party is talking, watch the list on the Music tab. "
+        "Select the Pureplay line that jumps with their voice and press <b>This is voice chat</b>.",
+        "<b>3.</b> Playlists by name, shuffle and \u201clike this song\u201d need <b>Spotify Premium</b>. "
+        "At <b>developer.spotify.com/dashboard</b> press <b>Create app</b> (any name), set the Redirect "
+        "URI to <b>http://127.0.0.1:8898/callback</b>, tick <b>Web API</b> and save. Copy the app's "
+        "<b>Client ID</b> into the Music tab and press <b>Connect</b>, then approve Tiger in the browser.",
+        "Then say \u201cTiger, play my &lt;playlist name&gt;\u201d, \u201cshuffle my &lt;playlist&gt;\u201d or "
+        "\u201cplay my liked songs\u201d. Tiger learns your playlist names when you connect and every "
+        "30 minutes after."])
     s.append(Paragraph("Other settings (config.json)", H))
     s += bullets([
         "<b>Callouts</b>: <b>\"announce\"</b> controls the \u201cyou're up, 150 to the pin\u201d callouts. "

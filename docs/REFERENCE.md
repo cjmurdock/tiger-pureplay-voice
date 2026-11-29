@@ -67,6 +67,8 @@ ignores polite filler, so these all work the same:
 | Questions | how far · what's the yardage · how am I doing · what club am I hitting |
 | Lights (Home Assistant) | lights down · dim the lights · lights up |
 | LED strip (Home Assistant) | lights on · lights off · lights blue · make the lights warm white · lights fifty percent · lights brighter · lights dimmer — "led", "strip" and "light strip" work too. "Lights up / lights down / dim the lights / brighten the lights" are the room-light presets (`light_entity`). |
+| Music (Spotify) | play music · pause · stop the music · next song · skip this song · previous song · what's playing · who is this · music louder · turn the music down · music volume forty |
+| Music, with Spotify connected | play my golf bangers (any playlist by name) · shuffle my chill playlist · play my liked songs · shuffle on · shuffle off · like this song |
 | Tiger's voice | switch to Linda · use Mark · change your voice to Richard · let me hear Zira · next voice · what voices do you have |
 | Voice speed / volume | talk faster · talk slower · slow down · speak up · louder · quieter · not so loud |
 | Settings window | settings · open settings · show me the settings · close settings |
@@ -74,6 +76,9 @@ ignores polite filler, so these all work the same:
 
 Voice names are the ones installed on the PC (Tiger reads them at startup). Voice, speed and volume
 changes are saved to config.json, so they stick. Speed moves one step and volume 10% at a time.
+
+"Skip" on its own is still *skip player*; say "skip this song" for the music. "Louder" and "quieter"
+on their own are Tiger's voice; add "music" for the music.
 
 Plain left/right with no number nudges 2°. Numbers can be said the golf way ("one fifty",
 "one oh five") or in full ("a hundred and fifty").
@@ -96,6 +101,9 @@ Say **"Tiger, open settings"**, or double-click **Tiger Settings.bat** (or run
   isn't in your bag.
 - **Players:** how Tiger says each Pureplay player's name (`player_names`), e.g. "cjmurdock" → "Cameron"
   in "you're up" and the score. Names appear once Tiger has seen them; **Test** says "<name>, you're up."
+- **Music:** turn music control on, set the **music volume** and how far it's **turned down**
+  while someone talks, choose what turns it down (the wake word, Tiger talking, Pureplay voice chat),
+  pick Pureplay's voice-chat sound channel, and connect Spotify for playlists. See *Music* below.
 - **Status:** whether Tiger is running, how it's paired with Pureplay, **Re-pair Tiger**, and
   buttons to open the Tiger folder and config.json. **Start Tiger** runs `run_tiger.bat` if it isn't
   running.
@@ -133,6 +141,45 @@ player names are fetched in the background the first time they're seen. The free
 by updates and isn't on GitHub. Voices with a library can be chosen by voice too ("Tiger, switch to
 Liam"); Tiger reads that list when it starts.
 
+## Music (Spotify)
+
+Tiger plays and controls **Spotify on the sim PC** (through the sim speakers) and turns the music
+down whenever someone needs to be heard, then fades it back up. The music keeps playing; only
+Spotify's volume in the Windows volume mixer changes, never Pureplay's. Turn it on in
+**Tiger Settings → Music**.
+
+**Turning the music down ("ducking")** happens:
+- the moment Tiger hears its wake word, so the rest of the command is easier to hear,
+- while Tiger talks (Tiger waits a quarter of a second for the music to dip first),
+- while Pureplay's **party voice chat** has sound (pick its channel once, below).
+
+It comes back up about a second after the last of these ends. **Music volume** sets Spotify's level
+in the mixer (Tiger keeps it there), and **Turn it down to** is the ducked level as a share of it.
+The **Test** button has Tiger say a line so you can hear the dip.
+
+**Voice chat:** Windows gives each program one or more sound channels. Open the Music tab while
+someone in your party is talking and watch the list: the Pureplay line that jumps with their voice is
+voice chat. Select it and press **This is voice chat**. If Pureplay has only one channel, voice chat
+is mixed with the game sound and can't be picked out; leave it unset (ball strikes and crowd noise
+would otherwise turn the music down too).
+
+**Without connecting Spotify** (any account): play, pause, next and previous use the Windows media
+keys, "what's playing" reads Spotify's window title, and music volume and ducking work. If Spotify
+isn't open, "play music" opens it.
+
+**Connecting Spotify** (Premium only; Spotify's rule since February 2026) adds playlists by name,
+shuffle, liked songs, and always playing on this PC (moving playback here from a phone):
+1. Go to https://developer.spotify.com/dashboard, sign in with your Spotify account and press
+   **Create app**. Any name and description. **Redirect URI:** `http://127.0.0.1:8898/callback`
+   (exactly). Tick **Web API**, agree, **Save**.
+2. Open the app's **Settings** and copy the **Client ID**.
+3. Tiger Settings → Music → paste it → **Connect**. Approve Tiger in the browser page that opens.
+
+Tiger then fetches your playlist names (again every 30 minutes) and adds them to what it listens
+for, so "Tiger, play my golf bangers" works. Emoji and symbols in names are ignored, and "90s" is
+said "nineties". The sign-in is saved in `spotify_token.json` (kept by updates, never on GitHub).
+**Disconnect** removes it. There's no client secret: Tiger signs in with PKCE.
+
 ## Settings (config.json)
 
 - **`carry_yards`**: your carry distance for each club. Only a backup: with Pureplay's club
@@ -165,6 +212,12 @@ Liam"); Tiger reads that list when it starts.
   Security) and the light entity. `auto_dim_on_round_start` dims the room when a round starts.
   `led_entity` is the LED strip (e.g. `light.sim_led_strip`); leave it empty if you don't have one.
   Strip colours: red, green, blue, white, warm white, yellow, orange, purple, pink, magenta, teal, cyan.
+
+- **`music`**: `enabled`; `volume` (Spotify's mixer level, %); `duck_to` (% of that while ducked);
+  `duck_on_wake_word`, `duck_while_tiger_talks`, `duck_for_chat`; `chat_channel` (set in the Music
+  tab); `chat_threshold` (how loud voice chat must be, 0–1, default 0.04); `fade_down_s`,
+  `fade_up_s`, `hold_s` (timings in seconds); `spotify_client_id`; `spotify_device` (a Spotify
+  Connect device name to play on instead of this PC; empty means this PC).
 
 ## Troubleshooting
 

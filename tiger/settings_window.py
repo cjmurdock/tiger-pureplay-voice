@@ -3,6 +3,7 @@
     Voice        pick a voice, hear a preview, set speed and volume
     Microphone   pick the mic, watch a live level meter, set how sure Tiger must be
     Distances    your carry distance for each club
+    Music        Spotify: music volume, turning it down for voices, playlists by name
     Status       is Tiger running, is it paired with Pureplay (and how), re-pair
 
     Updates      check GitHub for a new version and install it in one click
@@ -55,6 +56,8 @@ class SettingsWindow:
         self._ui = queue.Queue()          # work from background threads, run on the UI thread
         self.latest = None
         self.updating = False
+        self._channels_stop = None         # threading.Event while the sound-channel meter runs
+        self.channels = []
 
         root.title("Tiger Settings")
         root.minsize(700, 640)
@@ -75,6 +78,7 @@ class SettingsWindow:
         self.build_mic_tab()
         self.build_distance_tab()
         self.build_players_tab()
+        self.build_music_tab()
         self.build_status_tab()
         self.build_update_tab()
         self.saved_label = ttk.Label(root, style="Hint.TLabel", padding=(12, 0, 12, 10))
@@ -373,7 +377,9 @@ class SettingsWindow:
         for p in (config_store.read_status(self.base_dir) or {}).get("players") or []:
             names.add((self.cfg.get("player_names") or {}).get(p) or p)
         voice_names = [v["name"] for v in self.az_voices] + [v["name"] for v in self.voices]
-        return repertoire(self.cfg, sorted(names), voice_names)
+        from .spotify_web import SpotifyWeb, speakable
+        playlists = [speakable(p["name"]) for p in SpotifyWeb(self.base_dir).cached_playlists()]
+        return repertoire(self.cfg, sorted(names), voice_names, playlist_names=playlists)
 
     def library_for(self, voice_id):
         from .voice_library import VoiceLibrary
@@ -614,6 +620,262 @@ class SettingsWindow:
                      azure={"key": az.get("key", ""), "region": az.get("region", ""),
                             "voice": v.get("azure_voice", "")})
         sp.say(f"{say}, you're up.")
+
+    # ------------------------------------------------------------------ music tab
+    def build_music_tab(self):
+        from . import music
+        from .spotify_web import REDIRECT_URI
+        m = music.settings(self.cfg)
+        tab = ttk.Frame(self.nb, padding=12)
+        self.nb.add(tab, text="Music")
+        self.tabs["Music"] = tab
+        wrap = 640
+
+        self.music_on = tk.BooleanVar(value=bool(m["enabled"]))
+        ttk.Checkbutton(tab, text="Let Tiger control Spotify on this PC", variable=self.music_on,
+                        command=self.save_music_switches).pack(anchor="w")
+        ttk.Label(tab, text="Say \"Tiger, play music\", \"pause\", \"next song\", \"what's playing\", "
+                            "\"music louder\". Tiger also turns the music down whenever someone "
+                            "needs to be heard, then brings it back. Only Spotify's volume changes, "
+                            "never Pureplay's.", style="Hint.TLabel", wraplength=wrap,
+                  justify="left").pack(anchor="w", pady=(2, 8))
+
+        grid = ttk.Frame(tab)
+        grid.pack(fill="x")
+        grid.columnconfigure(1, weight=1)
+        ttk.Label(grid, text="Music volume").grid(row=0, column=0, sticky="w", padx=(0, 10))
+        self.music_vol = tk.IntVar(value=int(m["volume"]))
+        ttk.Scale(grid, from_=0, to=100, variable=self.music_vol,
+                  command=lambda _: self.on_music_slider()).grid(row=0, column=1, sticky="ew")
+        self.music_vol_lbl = ttk.Label(grid, width=6)
+        self.music_vol_lbl.grid(row=0, column=2, padx=(8, 0))
+        ttk.Label(grid, text="Turn it down to").grid(row=1, column=0, sticky="w", padx=(0, 10), pady=(6, 0))
+        self.music_duck = tk.IntVar(value=int(m["duck_to"]))
+        ttk.Scale(grid, from_=0, to=80, variable=self.music_duck,
+                  command=lambda _: self.on_music_slider()).grid(row=1, column=1, sticky="ew", pady=(6, 0))
+        self.music_duck_lbl = ttk.Label(grid, width=6)
+        self.music_duck_lbl.grid(row=1, column=2, padx=(8, 0), pady=(6, 0))
+        ttk.Label(grid, text="(of the music volume)", style="Hint.TLabel").grid(
+            row=1, column=3, sticky="w", padx=(4, 0), pady=(6, 0))
+
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(8, 0))
+        ttk.Label(row, text="Turn it down:").pack(side="left", padx=(0, 8))
+        self.duck_wake = tk.BooleanVar(value=bool(m["duck_on_wake_word"]))
+        self.duck_tiger = tk.BooleanVar(value=bool(m["duck_while_tiger_talks"]))
+        self.duck_chat = tk.BooleanVar(value=bool(m["duck_for_chat"]))
+        for text, var in (("when I say the wake word", self.duck_wake),
+                          ("while Tiger talks", self.duck_tiger),
+                          ("for Pureplay voice chat", self.duck_chat)):
+            ttk.Checkbutton(row, text=text, variable=var,
+                            command=self.save_music_switches).pack(side="left", padx=(0, 10))
+        ttk.Button(row, text="Test", command=self.test_duck).pack(side="right")
+        self.update_music_labels()
+
+        ttk.Separator(tab).pack(fill="x", pady=12)
+        ttk.Label(tab, text="Pureplay voice chat", style="Big.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="These are the programs making sound right now. While someone in your "
+                            "party talks, watch for the line that jumps, select it and press "
+                            "\"This is voice chat\". Tiger then turns the music down whenever it "
+                            "has sound.", style="Hint.TLabel", wraplength=wrap,
+                  justify="left").pack(anchor="w", pady=(2, 6))
+        cf = ttk.Frame(tab)
+        cf.pack(fill="x")
+        self.chan_tree = ttk.Treeview(cf, columns=("level",), height=4, selectmode="browse")
+        self.chan_tree.heading("#0", text="Sound from")
+        self.chan_tree.heading("level", text="Level")
+        self.chan_tree.column("#0", width=300)
+        self.chan_tree.column("level", width=300)
+        self.chan_tree.pack(side="left", fill="x", expand=True)
+        cb = ttk.Frame(tab)
+        cb.pack(fill="x", pady=(6, 0))
+        ttk.Button(cb, text="This is voice chat", command=self.pick_chat_channel).pack(side="left")
+        ttk.Button(cb, text="Clear", command=lambda: self.set_chat_channel("")).pack(
+            side="left", padx=(6, 0))
+        self.chat_msg = ttk.Label(cb, style="Hint.TLabel", wraplength=440)
+        self.chat_msg.pack(side="left", padx=(10, 0))
+        self.show_chat_choice()
+
+        ttk.Separator(tab).pack(fill="x", pady=12)
+        ttk.Label(tab, text="Playlists, shuffle and liked songs (Spotify Premium)",
+                  style="Big.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="1. Open the Spotify dashboard, sign in and press Create app. Any name "
+                            "and description. Redirect URI: " + REDIRECT_URI + " (Copy puts it on "
+                            "the clipboard). Tick Web API, then Save.\n"
+                            "2. Open the app's Settings, copy its Client ID, paste it below and "
+                            "press Connect. Approve Tiger in the browser.\n"
+                            "Then say \"Tiger, play my <playlist name>\", \"shuffle\", "
+                            "\"like this song\".", style="Hint.TLabel", wraplength=wrap,
+                  justify="left").pack(anchor="w", pady=(2, 6))
+        sp = ttk.Frame(tab)
+        sp.pack(fill="x")
+        ttk.Button(sp, text="Open Spotify dashboard", command=lambda: self.open_url(
+            "https://developer.spotify.com/dashboard")).pack(side="left")
+        ttk.Button(sp, text="Copy redirect URI", command=lambda: self.copy_text(REDIRECT_URI)).pack(
+            side="left", padx=(6, 0))
+        sp2 = ttk.Frame(tab)
+        sp2.pack(fill="x", pady=(6, 0))
+        ttk.Label(sp2, text="Client ID").pack(side="left", padx=(0, 8))
+        self.sp_client = tk.StringVar(value=m["spotify_client_id"])
+        ttk.Entry(sp2, textvariable=self.sp_client, width=40).pack(side="left")
+        self.sp_connect_btn = ttk.Button(sp2, text="Connect", command=self.spotify_connect)
+        self.sp_connect_btn.pack(side="left", padx=(6, 0))
+        ttk.Button(sp2, text="Disconnect", command=self.spotify_disconnect).pack(side="left", padx=(6, 0))
+        self.sp_msg = ttk.Label(tab, wraplength=wrap, justify="left")
+        self.sp_msg.pack(anchor="w", pady=(6, 0))
+        self.show_spotify()
+
+    def update_music_labels(self):
+        self.music_vol_lbl.configure(text=f"{int(self.music_vol.get())}%")
+        self.music_duck_lbl.configure(text=f"{int(self.music_duck.get())}%")
+
+    def on_music_slider(self):
+        self.update_music_labels()
+        self.save_later("music_sliders", lambda: {"music.volume": int(self.music_vol.get()),
+                                                  "music.duck_to": int(self.music_duck.get())},
+                        "Music volume saved")
+
+    def save_music_switches(self):
+        self.save({"music.enabled": bool(self.music_on.get()),
+                   "music.duck_on_wake_word": bool(self.duck_wake.get()),
+                   "music.duck_while_tiger_talks": bool(self.duck_tiger.get()),
+                   "music.duck_for_chat": bool(self.duck_chat.get())}, "Music settings saved")
+
+    def test_duck(self):
+        if not tiger_is_running(self.base_dir):
+            self.saved_label.configure(text="Start Tiger first. It does the turning down.")
+            return
+        config_store.send_request(self.base_dir, "say",
+                                  text="Testing. The music should dip while I talk, then come back.")
+        self.saved_label.configure(text="Tiger is talking. Listen for the music to dip.")
+
+    def start_channel_meter(self):
+        self.stop_channel_meter()
+        from . import music
+        if not music.IS_WINDOWS:
+            self.chat_msg.configure(text="Only works on Windows.")
+            return
+        stop = self._channels_stop = threading.Event()
+
+        def run():
+            music._com_init()
+            peaks = {}
+            while not stop.is_set():
+                try:
+                    chans = music.sound_channels()
+                    for c in chans:
+                        peaks[c["key"]] = max(c["level"], peaks.get(c["key"], 0) * 0.8)
+                    rows = [(c["key"], c, peaks[c["key"]]) for c in chans]
+                    self._ui.put(lambda rows=rows: self.show_channels(rows))
+                except Exception as e:
+                    self._ui.put(lambda e=e: self.chat_msg.configure(
+                        text=f"Can't read the sound channels ({e}). Run setup.bat again."))
+                    return
+                stop.wait(0.15)
+        threading.Thread(target=run, daemon=True).start()
+
+    def stop_channel_meter(self):
+        if self._channels_stop is not None:
+            self._channels_stop.set()
+            self._channels_stop = None
+
+    def show_channels(self, rows):
+        if self._channels_stop is None:
+            return
+        from .music import describe_channel
+        chosen = get(self.cfg, "music.chat_channel") or ""
+        counts = {}
+        keys = []
+        for key, c, peak in rows:
+            if c["app"] == "spotify.exe":
+                continue
+            app = c["app"]
+            counts[app] = counts.get(app, 0) + 1
+            several = sum(1 for _, x, _ in rows if x["app"] == app) > 1
+            name = describe_channel(c, counts[app] if several else None)
+            if key == chosen:
+                name = "✔ " + name + "  (voice chat)"
+            bar = "█" * int(round(min(1.0, peak) * 30))
+            keys.append(key)
+            if self.chan_tree.exists(key):
+                self.chan_tree.item(key, text=name, values=(bar,))
+            else:
+                self.chan_tree.insert("", "end", iid=key, text=name, values=(bar,))
+        for iid in self.chan_tree.get_children():
+            if iid not in keys:
+                self.chan_tree.delete(iid)
+        self.channels = rows
+
+    def pick_chat_channel(self):
+        sel = self.chan_tree.selection()
+        if not sel:
+            self.chat_msg.configure(text="Select the line that jumps when someone talks.")
+            return
+        self.set_chat_channel(sel[0])
+
+    def set_chat_channel(self, key):
+        if self.save({"music.chat_channel": key},
+                     "Voice chat channel saved" if key else "Voice chat channel cleared"):
+            self.show_chat_choice()
+
+    def show_chat_choice(self):
+        key = get(self.cfg, "music.chat_channel") or ""
+        if not key:
+            self.chat_msg.configure(text="No voice chat channel chosen yet.")
+        else:
+            self.chat_msg.configure(text="Voice chat: " + key.split("|")[0].removesuffix(".exe") +
+                                    " (marked ✔ when it's playing).")
+
+    def show_spotify(self):
+        from .spotify_web import saved_login, SpotifyWeb
+        tok = saved_login(self.base_dir)
+        if tok and tok.get("refresh_token"):
+            n = len(SpotifyWeb(self.base_dir).cached_playlists())
+            prod = tok.get("product") or ""
+            warn = "" if prod in ("premium", "") else \
+                f" This account is {prod}, but Spotify only allows this with Premium."
+            self.sp_msg.configure(text=f"Connected as {tok.get('user') or 'you'}. "
+                                       f"{n} playlists known (Tiger checks again every 30 minutes)."
+                                       + warn, style="Bad.TLabel" if warn else "Good.TLabel")
+        else:
+            self.sp_msg.configure(text="Not connected. Play, pause, next song and what's playing "
+                                       "still work without this.", style="TLabel")
+
+    def spotify_connect(self):
+        from .spotify_web import login
+        cid = self.sp_client.get().strip()
+        if not cid:
+            self.sp_msg.configure(text="Paste the Client ID from your Spotify app first.",
+                                  style="Bad.TLabel")
+            return
+        self.save({"music.spotify_client_id": cid}, "Client ID saved")
+        self.sp_connect_btn.state(["disabled"])
+        self.sp_msg.configure(text="Waiting for you to approve Tiger in the browser...", style="TLabel")
+
+        def done(result):
+            self.sp_connect_btn.state(["!disabled"])
+            if isinstance(result, Exception):
+                self.sp_msg.configure(text=f"Couldn't connect: {result}", style="Bad.TLabel")
+                return
+            self.show_spotify()
+            self.saved_label.configure(text=f"Spotify connected as {result}. Tiger will load your "
+                                            "playlists in a few seconds.")
+        self.run_in_background(lambda: login(self.base_dir, cid), done)
+
+    def spotify_disconnect(self):
+        from .spotify_web import logout
+        logout(self.base_dir)
+        self.show_spotify()
+        self.saved_label.configure(text="Spotify disconnected from Tiger.")
+
+    def open_url(self, url):
+        import webbrowser
+        webbrowser.open(url)
+
+    def copy_text(self, text):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.saved_label.configure(text=f"Copied {text}")
 
     # ------------------------------------------------------------------ microphone tab
     def build_mic_tab(self):
@@ -872,7 +1134,7 @@ class SettingsWindow:
         self.status_rows = {}
         for r, (key, label) in enumerate([("tiger", "Tiger"), ("pureplay", "Pureplay"),
                                           ("voice", "Voice"), ("mic", "Microphone"),
-                                          ("message", "Last message")]):
+                                          ("music", "Music"), ("message", "Last message")]):
             ttk.Label(info, text=label, style="Big.TLabel" if r < 2 else "TLabel").grid(
                 row=r, column=0, sticky="nw", padx=(0, 16), pady=4)
             val = ttk.Label(info, wraplength=460, justify="left")
@@ -915,7 +1177,7 @@ class SettingsWindow:
         if not fresh:
             rows["pureplay"].configure(text="Unknown (Tiger isn't running)" if not running
                                        else "Checking...", style="TLabel")
-            for k in ("voice", "mic", "message"):
+            for k in ("voice", "mic", "music", "message"):
                 rows[k].configure(text="")
             return
         if st.get("control"):
@@ -931,8 +1193,25 @@ class SettingsWindow:
                                             "API on?", style="Bad.TLabel")
         rows["voice"].configure(text=st.get("voice") or "")
         rows["mic"].configure(text=st.get("mic") or "")
+        rows["music"].configure(text=self.music_status_text(st.get("music") or {}))
         msg = st.get("config_error") or st.get("message") or ""
         rows["message"].configure(text=msg.replace("\n", " ").replace("        ", " "))
+
+    @staticmethod
+    def music_status_text(ms):
+        if not ms.get("enabled"):
+            return "Off (turn it on in the Music tab)"
+        d = ms.get("ducker") or {}
+        if d.get("error"):
+            return d["error"]
+        parts = ["Spotify is open" if d.get("spotify_found") else "Spotify isn't playing on this PC"]
+        if d.get("chat_watched"):
+            parts.append("watching voice chat")
+        if d.get("ducked"):
+            parts.append("turned down right now")
+        parts.append(f"signed in as {ms['spotify_user']}, {ms.get('playlists', 0)} playlists"
+                     if ms.get("spotify_user") else "not signed in to Spotify")
+        return "; ".join(parts) + "."
 
     def start_tiger(self):
         bat = os.path.join(self.base_dir, "run_tiger.bat")
@@ -1128,6 +1407,11 @@ class SettingsWindow:
             self.refresh_status()
         if self.current_tab() == "Players":
             self.refresh_players()
+        if self.current_tab() == "Music":
+            self.start_channel_meter()
+            self.show_spotify()
+        else:
+            self.stop_channel_meter()
 
     def tick(self):
         """Keep up with changes made elsewhere (e.g. "Tiger, switch to Linda")."""
@@ -1151,6 +1435,11 @@ class SettingsWindow:
                         self.rate_var.set(rate_to_step(v.get("rate", 190)))
                         self.vol_var.set(int(round(float(v.get("volume", 1.0)) * 100)))
                         self.update_slider_labels()
+                        from .music import settings as music_settings
+                        mm = music_settings(self.cfg)
+                        self.music_vol.set(int(mm["volume"]))
+                        self.music_duck.set(int(mm["duck_to"]))
+                        self.update_music_labels()
                 self.mark_voice_in_use()
                 if self.current_tab() == "Status":
                     self.refresh_status()
@@ -1165,6 +1454,7 @@ class SettingsWindow:
             self.root.after_cancel(job)
             run()
         self.stop_meter()
+        self.stop_channel_meter()
         self.stop_preview()
         self.root.destroy()
 

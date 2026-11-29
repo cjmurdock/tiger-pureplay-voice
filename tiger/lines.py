@@ -43,7 +43,7 @@ FIXED = [
     "Turn on club suggestion in Pureplay, or add your distances in Tiger Settings.",
     "At the pin.", "Aim reset.", "I don't have a distance right now.", "There's no round in play.",
     "No club yet.", "Home Assistant isn't set up in my config.",
-    "The LED strip isn't set up in my config.", "I couldn't reach Home Assistant.",
+    "The lights aren't set up in my config.", "I couldn't reach Home Assistant.",
     "I'm listening.", "This is the only voice on this PC.", "I can't see the voices on this PC.",
     "That's as fast as I go.", "That's as slow as I go.", "Faster.", "Slower.",
     "That's as loud as I go.", "That's as quiet as I go.", "Louder.", "Quieter.",
@@ -53,6 +53,16 @@ FIXED = [
     "For example: give me a seven iron, aim a little left, aim at the pin, what should I hit from "
     "one fifty, take a mulligan, do a flyover, how far, how am I doing, or talk faster.",
     "You're up.",
+    "Music control is turned off in Tiger Settings.", "Spotify says that needs Premium.",
+    "I can't reach Spotify.", "Connect Spotify in Tiger Settings first.", "Spotify said no.",
+    "I can't find Spotify on this PC.", "Open the Spotify app and try again.",
+    "Spotify isn't installed on this PC.", "Spotify didn't open.", "Nothing's playing.",
+    "To like songs, connect Spotify in Tiger Settings.", "Saved to your liked songs.",
+    "To change shuffle, connect Spotify in Tiger Settings.", "Shuffle on.", "Shuffle off.",
+    "To play playlists, connect Spotify in Tiger Settings.", "I don't know that playlist.",
+    "To play your liked songs, connect Spotify in Tiger Settings.",
+    "You don't have any liked songs yet.", "Playing your liked songs.",
+    "That's as loud as the music goes.", "The music is already off.",
 ]
 BLOCKERS = ["the ball's still moving", "there's no round in play", "the game is between phases",
             "nobody is up", "the game is waiting on a ruling",
@@ -60,7 +70,7 @@ BLOCKERS = ["the ball's still moving", "there's no round in play", "the game is 
             "the game isn't ready"]
 
 
-def repertoire(cfg, player_names=(), voice_names=(), max_distance=600):
+def repertoire(cfg, player_names=(), voice_names=(), max_distance=600, playlist_names=()):
     """Every sentence Tiger can say with these settings, most useful first, without repeats."""
     units = "metres" if cfg.get("units") in ("metres", "meters") else "yards"
     wake = cfg.get("wake_word", "tiger")
@@ -108,6 +118,10 @@ def repertoire(cfg, player_names=(), voice_names=(), max_distance=600):
             add(f"Hitting {spoken_number(stroke)} on {spoken_number(hole)}.")
     for v in voice_names:
         add(f"This is {v}.")
+    for n in range(0, 101, 5):
+        add(f"Music at {spoken_number(n)} percent.")
+    for name in playlist_names:
+        add(f"Playing {name}.")
 
     seen, result = set(), []
     for s in out:

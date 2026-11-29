@@ -12,6 +12,8 @@ from . import config_store, keys
 from .config_store import ConfigError
 from .commands import Vocabulary, club_spoken, pick_club_for, number_phrases, spoken_number
 from .pureplay_api import PurePlayClient, ApiError
+from . import music
+from .spotify_web import SpotifyWeb, SpotifyError, speakable
 
 log = logging.getLogger("tiger")
 
@@ -49,8 +51,14 @@ class Tiger:
         self.speaker = speaker
         self.dry_run = dry_run
         self.voices = voices or []          # [{'name': 'Linda', 'description': ...}, ...]
+        self.spotify = SpotifyWeb(base_dir)
+        self.playlists = self.spotify.cached_playlists()   # [{name, uri}], refreshed online
+        self.ducker = None                  # music.Ducker, set in main()
+        self._playlists_checked = 0
+        self._spotify_token_mtime = None
         self.vocab = Vocabulary.build(cfg.get("wake_word", "tiger"),
-                                      [v["name"] for v in self.voices])
+                                      [v["name"] for v in self.voices],
+                                      [p["name"] for p in self.playlists])
         self.listener = None                # set once the mic is open
         self.input_mode = "mic"
         self._cfg_mtime = config_store.config_mtime(base_dir)
@@ -104,6 +112,7 @@ class Tiger:
                 req = config_store.take_request(self.base_dir)
                 if req:
                     await self.handle_request(req)
+                self.maybe_refresh_playlists()
                 if time.monotonic() - last_status >= 2:
                     last_status = time.monotonic()
                     await asyncio.to_thread(config_store.write_status, self.base_dir,
@@ -127,6 +136,7 @@ class Tiger:
             "config_error": self._cfg_error,
             "message": self._last_message,
             "players": self.players_seen,
+            "music": self.music_status(),
         }
 
     def reload_config_if_changed(self):
@@ -188,6 +198,8 @@ class Tiger:
             # Tiger Settings is about to update Tiger's files.
             self.status("Closing so Tiger can be updated.")
             config_store.write_status(self.base_dir, {"running": False})
+            if self.ducker is not None:
+                self.ducker.stop()                # put the music back at its normal volume
             os._exit(0)     # also releases the single-instance lock
         elif action == "say" and req.get("text"):
             self.speaker.say(str(req["text"])[:300])
@@ -478,6 +490,257 @@ class Tiger:
             log.warning("Home Assistant call failed: %s", e)
             self.speaker.say("I couldn't reach Home Assistant.")
 
+    # ---------- music (Spotify) ----------
+    def music_status(self):
+        m = music.settings(self.cfg)
+        d = self.ducker.snapshot() if self.ducker else {}
+        tok = self.spotify._load() or {}
+        return {"enabled": m["enabled"], "ducker": d,
+                "spotify_user": tok.get("user") if tok.get("refresh_token") else None,
+                "playlists": len(self.playlists)}
+
+    def maybe_refresh_playlists(self):
+        """Fetch the playlist list when Spotify is (re)connected, and every 30 minutes."""
+        try:
+            mtime = os.path.getmtime(self.spotify.token_path)
+        except OSError:
+            mtime = None
+        changed = mtime != self._spotify_token_mtime
+        self._spotify_token_mtime = mtime
+        if mtime is None:
+            return
+        due = time.monotonic() - self._playlists_checked > 1800
+        # The token file is also rewritten when the sign-in refreshes; that's harmless here.
+        if (changed or due) and music.settings(self.cfg)["enabled"]:
+            self._playlists_checked = time.monotonic()
+            asyncio.create_task(self.refresh_playlists())
+
+    async def refresh_playlists(self):
+        try:
+            pls = await asyncio.to_thread(self.spotify.playlists)
+        except SpotifyError as e:
+            log.info("Couldn't get Spotify playlists: %s", e)
+            return
+        await asyncio.to_thread(self.spotify.save_playlists, pls)
+        if [p["name"] for p in pls] != [p["name"] for p in self.playlists]:
+            self.playlists = pls
+            self.rebuild_vocab()
+            print(f"[Tiger] {len(pls)} Spotify playlists ready to ask for by name.")
+
+    def rebuild_vocab(self):
+        self.vocab = Vocabulary.build(self.cfg.get("wake_word", "tiger"),
+                                      [v["name"] for v in self.voices],
+                                      [p["name"] for p in self.playlists])
+        if self.listener is not None:
+            self.listener.set_grammar(self.vocab.grammar())
+
+
+    async def do_music(self, arg):
+        action, value = arg
+        m = music.settings(self.cfg)
+        if not m["enabled"]:
+            self.speaker.say("Music control is turned off in Tiger Settings.")
+            return
+        try:
+            await getattr(self, f"music_{action}")(value, m)
+        except SpotifyError as e:
+            log.warning("Spotify: %s (%s %s)", e, e.status, e.reason)
+            if e.reason == "PREMIUM_REQUIRED":
+                self.speaker.say("Spotify says that needs Premium.")
+            elif e.reason == "OFFLINE":
+                self.speaker.say("I can't reach Spotify.")
+            elif e.reason == "NOT_CONNECTED":
+                self.speaker.say("Connect Spotify in Tiger Settings first.")
+            else:
+                self.speaker.say("Spotify said no.")
+
+    def _web(self):
+        return self.spotify if self.spotify.connected else None
+
+    async def _device(self, web, m):
+        """The Spotify device to play on, starting the Spotify app here if needed."""
+        dev = await asyncio.to_thread(web.find_device, m["spotify_device"])
+        if dev:
+            return dev
+        if not m["spotify_device"] and not music.spotify_running():
+            music.start_spotify()
+        for _ in range(15):
+            await asyncio.sleep(1)
+            dev = await asyncio.to_thread(web.find_device, m["spotify_device"])
+            if dev:
+                return dev
+        self.speaker.say("I can't find Spotify on this PC. Open the Spotify app and try again.")
+        return None
+
+    async def _start_spotify_locally(self):
+        """No Spotify sign-in: open the app if needed. Returns its window title, or None."""
+        title = music.spotify_window_title()
+        if title is None:
+            if not music.start_spotify():
+                self.speaker.say("Spotify isn't installed on this PC.")
+                return None
+            for _ in range(20):
+                await asyncio.sleep(0.5)
+                title = music.spotify_window_title()
+                if title is not None:
+                    await asyncio.sleep(2)          # let it finish loading
+                    return music.spotify_window_title() or ""
+            self.speaker.say("Spotify didn't open.")
+            return None
+        return title
+
+    async def music_play(self, _, m):
+        web = self._web()
+        if web:
+            dev = await self._device(web, m)
+            if not dev:
+                return
+            state = await asyncio.to_thread(web.state)
+            if state and (state.get("device") or {}).get("id") == dev["id"]:
+                if not state.get("is_playing"):
+                    await asyncio.to_thread(web.play, dev["id"])
+            elif state and state.get("item"):
+                await asyncio.to_thread(web.transfer, dev["id"], True)   # bring it to this PC
+            else:
+                try:
+                    await asyncio.to_thread(web.play, dev["id"])
+                except SpotifyError:
+                    await self.music_liked(True, m)                   # nothing to resume
+                    return
+            self.speaker.beep()
+            return
+        title = await self._start_spotify_locally()
+        if title is None:
+            return
+        if music.now_playing_from_title(title) is None:
+            music.media_key("play_pause")
+        self.speaker.beep()
+
+    async def music_pause(self, _, m):
+        web = self._web()
+        if web:
+            state = await asyncio.to_thread(web.state)
+            if state and state.get("is_playing"):
+                await asyncio.to_thread(web.pause)
+            self.speaker.beep()
+            return
+        if music.now_playing_from_title(music.spotify_window_title()):
+            music.media_key("play_pause")
+        self.speaker.beep()
+
+    async def music_next(self, _, m):
+        web = self._web()
+        if web:
+            await asyncio.to_thread(web.next)
+        else:
+            music.media_key("next")
+        self.speaker.beep()
+
+    async def music_previous(self, _, m):
+        web = self._web()
+        if web:
+            await asyncio.to_thread(web.previous)
+        else:
+            music.media_key("previous")
+        self.speaker.beep()
+
+    async def music_what(self, _, m):
+        song = None
+        web = self._web()
+        if web:
+            try:
+                state = await asyncio.to_thread(web.state)
+                item = (state or {}).get("item") or {}
+                if item.get("name"):
+                    artists = [a.get("name") for a in item.get("artists") or [] if a.get("name")]
+                    song = (item["name"], ", ".join(artists[:2]))
+            except SpotifyError as e:
+                log.info("Spotify: %s", e)
+        if song is None:
+            song = music.now_playing_from_title(music.spotify_window_title())
+        if not song:
+            self.speaker.say("Nothing's playing.")
+        elif song[1]:
+            self.speaker.say(f"{song[0]}, by {song[1]}.")
+        else:
+            self.speaker.say(f"{song[0]}.")
+
+    async def music_like(self, _, m):
+        web = self._web()
+        if not web:
+            self.speaker.say("To like songs, connect Spotify in Tiger Settings.")
+            return
+        state = await asyncio.to_thread(web.state)
+        uri = ((state or {}).get("item") or {}).get("uri")
+        if not uri:
+            self.speaker.say("Nothing's playing.")
+            return
+        await asyncio.to_thread(web.like, uri)
+        self.speaker.say("Saved to your liked songs.")
+
+    async def music_shuffle(self, on, m):
+        web = self._web()
+        if not web:
+            self.speaker.say("To change shuffle, connect Spotify in Tiger Settings.")
+            return
+        await asyncio.to_thread(web.shuffle, on)
+        self.speaker.say("Shuffle on." if on else "Shuffle off.")
+
+    async def music_playlist(self, arg, m):
+        name, shuffle = arg
+        web = self._web()
+        if not web:
+            self.speaker.say("To play playlists, connect Spotify in Tiger Settings.")
+            return
+        pl = next((p for p in self.playlists if p["name"] == name), None)
+        if not pl:
+            self.speaker.say("I don't know that playlist.")
+            return
+        dev = await self._device(web, m)
+        if not dev:
+            return
+        await asyncio.to_thread(web.shuffle, shuffle, dev["id"])
+        await asyncio.to_thread(web.play, dev["id"], pl["uri"])
+        self.speaker.say(f"Playing {speakable(name)}.")
+
+    async def music_liked(self, shuffle, m):
+        web = self._web()
+        if not web:
+            self.speaker.say("To play your liked songs, connect Spotify in Tiger Settings.")
+            return
+        dev = await self._device(web, m)
+        if not dev:
+            return
+        await asyncio.to_thread(web.shuffle, bool(shuffle), dev["id"])
+        try:
+            me = await asyncio.to_thread(web.me)
+            await asyncio.to_thread(web.play, dev["id"], f"spotify:user:{me.get('id')}:collection")
+        except SpotifyError:
+            uris = await asyncio.to_thread(web.liked_track_uris)
+            if not uris:
+                self.speaker.say("You don't have any liked songs yet.")
+                return
+            if shuffle:
+                import random
+                random.shuffle(uris)
+            await asyncio.to_thread(web.play, dev["id"], None, uris)
+        self.speaker.say("Playing your liked songs.")
+
+    async def music_volume(self, pct, m):
+        pct = max(0, min(100, int(pct)))
+        if self.save({"music.volume": pct}):
+            self.speaker.say(f"Music at {spoken_number(pct)} percent.")
+
+    async def music_volume_step(self, step, m):
+        vol = int(m["volume"])
+        new = max(0, min(100, vol + step))
+        if new == vol:
+            self.speaker.say("That's as loud as the music goes." if step > 0
+                             else "The music is already off.")
+            return
+        if self.save({"music.volume": new}):
+            self.speaker.beep()
+
     async def do_sleep(self, _):
         self.sleeping = True
         self.speaker.say(f"Going quiet. Say {self.vocab.wake_word} wake up to bring me back.")
@@ -746,6 +1009,11 @@ def main(argv=None):
     voices += azure_voice_entries(base_dir, cfg)
     tiger = Tiger(cfg, base_dir, speaker, dry_run=args.dry_run, voices=voices)
     speaker.on_message = tiger.status
+    ducker = music.Ducker(lambda: tiger.cfg, speaker, on_message=tiger.status)
+    tiger.ducker = ducker
+    speaker.before_say = ducker.before_speech
+    speaker.after_say = ducker.after_speech
+    ducker.start()
     for m in messages:
         tiger.status(m)
     stop = threading.Event()
@@ -777,7 +1045,8 @@ def main(argv=None):
                 tiger.submit_text(text, conf)
             listener = Listener(model, tiger.vocab.grammar(), on_text,
                                 device=mic.get("device"), sample_rate=mic.get("sample_rate", 16000),
-                                speaker=speaker)
+                                speaker=speaker, wake_word=tiger.vocab.wake_word,
+                                on_wake=ducker.on_wake_word, on_heard=ducker.on_heard)
             tiger.listener = listener
             threading.Thread(target=listener.run, args=(stop,), daemon=True).start()
         print(f"Tiger is ready. Say '{tiger.vocab.wake_word}' then a command.")
@@ -792,4 +1061,5 @@ def main(argv=None):
         stop.set()
         print("Bye.")
     finally:
+        ducker.stop()
         config_store.write_status(base_dir, {"running": False})

@@ -1,5 +1,8 @@
 # Per-user pairing with Pureplay - never commit
 token.json
+# Per-user Spotify sign-in and playlist list - never commit
+spotify_token.json
+spotify_playlists.json
 # Downloaded by setup.bat
 models/
 __pycache__/

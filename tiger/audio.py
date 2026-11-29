@@ -48,6 +48,9 @@ class Speaker:
         self.on_message = on_message      # fn(text) for warnings the user should see
         self.active_voice = None          # description of the voice actually in use
         self.speaking = threading.Event()
+        self.talking = threading.Event()  # set only while words are being said (not beeps)
+        self.before_say = None            # fn() called just before talking (music ducking)
+        self.after_say = None             # fn() called after talking
         self._interrupt = threading.Event()
         self._q = queue.Queue()
         threading.Thread(target=self._run, name="speaker", daemon=True).start()
@@ -83,6 +86,14 @@ class Speaker:
         self._interrupt.set()
         for item in keep:
             self._q.put(item)
+
+    @staticmethod
+    def _hook(fn):
+        if fn is not None:
+            try:
+                fn()
+            except Exception:
+                log.exception("Speech hook failed")
 
     def _message(self, text):
         log.warning(text)
@@ -180,15 +191,21 @@ class Speaker:
                         self.active_voice = f"Azure: {self.azure['voice']}"
                 else:
                     self._interrupt.clear()
-                    if self.engine == "azure" and self.azure.get("voice"):
-                        data = self._say_azure(data)       # what's left if Azure couldn't say it
-                    if not data or engine is None:
-                        continue
-                    engine.Speak(data, 1)                  # SVSFlagsAsync
-                    while not engine.WaitUntilDone(100):
-                        if self._interrupt.is_set():
-                            engine.Speak("", 3)            # async + purge: stop talking
-                            break
+                    self._hook(self.before_say)
+                    self.talking.set()
+                    try:
+                        if self.engine == "azure" and self.azure.get("voice"):
+                            data = self._say_azure(data)   # what's left if Azure couldn't say it
+                        if not data or engine is None:
+                            continue
+                        engine.Speak(data, 1)              # SVSFlagsAsync
+                        while not engine.WaitUntilDone(100):
+                            if self._interrupt.is_set():
+                                engine.Speak("", 3)        # async + purge: stop talking
+                                break
+                    finally:
+                        self.talking.clear()
+                        self._hook(self.after_say)
             except Exception:
                 log.exception("Speech failed")
             finally:
@@ -319,7 +336,8 @@ def _resolve_device(device):
 class Listener:
     """Streams the mic into a grammar-limited Vosk recogniser and calls on_text(text, conf)."""
 
-    def __init__(self, model_path, grammar, on_text, device=None, sample_rate=16000, speaker=None):
+    def __init__(self, model_path, grammar, on_text, device=None, sample_rate=16000, speaker=None,
+                 wake_word=None, on_wake=None, on_heard=None):
         from vosk import Model, KaldiRecognizer, SetLogLevel
         SetLogLevel(-1)
         self.model = Model(model_path)
@@ -330,11 +348,20 @@ class Listener:
         self.speaker = speaker
         self._KaldiRecognizer = KaldiRecognizer
         self._reopen = threading.Event()
+        self._regrammar = threading.Event()
+        self.wake_word = (wake_word or "").lower()
+        self.on_wake = on_wake            # fn() as soon as the wake word is heard (mid-sentence)
+        self.on_heard = on_heard          # fn() when a sentence that had the wake word ends
 
     def _new_recognizer(self):
         rec = self._KaldiRecognizer(self.model, self.sample_rate, self.grammar_json)
         rec.SetWords(True)
         return rec
+
+    def set_grammar(self, grammar):
+        """New command words (e.g. Spotify playlists changed) from the next sentence on."""
+        self.grammar_json = json.dumps(grammar)
+        self._regrammar.set()
 
     def set_device(self, device):
         """Switch microphones while running (from config.json / Tiger Settings)."""
@@ -370,6 +397,7 @@ class Listener:
 
         rec = self._new_recognizer()
         muted = False
+        woke = False
         with sd.RawInputStream(samplerate=self.sample_rate, blocksize=4000, device=self.device,
                                dtype="int16", channels=1, callback=callback):
             log.info("Listening on %s", self.describe_device())
@@ -381,11 +409,31 @@ class Listener:
                 if self.speaker is not None and self.speaker.speaking.is_set():
                     muted = True          # don't let Tiger hear itself
                     continue
-                if muted:
+                if muted or (self._regrammar.is_set() and not woke):
+                    self._regrammar.clear()
                     rec = self._new_recognizer()
                     muted = False
+                    if woke:                      # the sentence was cut off by Tiger talking
+                        woke = False
+                        self._call(self.on_heard)
                 if rec.AcceptWaveform(data):
                     self._emit(json.loads(rec.Result()))
+                    if woke:
+                        woke = False
+                        self._call(self.on_heard)
+                elif self.wake_word and not woke and self.on_wake:
+                    partial = json.loads(rec.PartialResult()).get("partial", "")
+                    if self.wake_word in partial.split():
+                        woke = True
+                        self._call(self.on_wake)
+
+    @staticmethod
+    def _call(fn):
+        if fn is not None:
+            try:
+                fn()
+            except Exception:
+                log.exception("Listener hook failed")
 
     def _emit(self, result):
         text = result.get("text", "").strip()
