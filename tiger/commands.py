@@ -188,6 +188,11 @@ LED_TARGETS = ["led", "leds", "the led", "the leds", "led lights", "the led ligh
 LIGHT_WORDS = {"light", "lights"}
 ROOM_PRESET_WORDS = {"up", "down", "dim", "brighten", "bright", "darker"}
 LED_PERCENTS = list(range(1, 10)) + list(range(10, 101, 5))
+# Brightness levels with the most ways of saying them: every 5% from 5 to 100.
+LED_STEPS = list(range(5, 101, 5))
+# Words for a set level without a number: "lights to half", "full brightness".
+HALF_WORDS = {"half"}
+FULL_WORDS = {"full", "max", "maximum"}
 
 
 def find_colour(text):
@@ -213,9 +218,35 @@ def led_examples():
             for w in number_phrases(n):
                 ex += [f"{t} {w} percent", f"{t} to {w} percent", f"{t} brightness {w}",
                        f"set {t} to {w} percent"]
+        # A set level, every 5%: "dim the lights to thirty percent", "lights at sixty"
+        for n in LED_STEPS:
+            for w in number_phrases(n):
+                ex += [f"{t} at {w} percent", f"{t} to {w}", f"{t} at {w}",
+                       f"set {t} to {w}", f"set {t} at {w} percent",
+                       f"dim {t} to {w} percent", f"dim {t} to {w}",
+                       f"brighten {t} to {w} percent", f"turn {t} to {w} percent",
+                       f"turn {t} down to {w} percent", f"turn {t} up to {w} percent",
+                       f"make {t} {w} percent", f"bring {t} to {w} percent",
+                       f"bring {t} down to {w} percent", f"bring {t} up to {w} percent",
+                       f"put {t} at {w} percent"]
+        for lvl in ("half", "full"):
+            ex += [f"{t} {lvl}", f"{t} to {lvl}", f"{t} at {lvl}", f"set {t} to {lvl}",
+                   f"{t} {lvl} brightness", f"{t} to {lvl} brightness",
+                   f"set {t} to {lvl} brightness", f"turn {t} to {lvl}"]
+        ex += [f"dim {t} to half", f"{t} to max", f"{t} max",
+               f"turn {t} all the way up", f"{t} all the way up", f"brighten {t} all the way"]
     for c in COLOURS:
         ex += [f"lights {c}", f"make the lights {c}", f"turn the lights {c}",
                f"set the lights to {c}"]
+    # "brightness" on its own means the lights too
+    for n in LED_STEPS:
+        for w in number_phrases(n):
+            ex += [f"brightness {w} percent", f"brightness {w}", f"brightness to {w} percent",
+                   f"set the brightness to {w} percent", f"set the brightness to {w}",
+                   f"{w} percent brightness"]
+    ex += ["half brightness", "full brightness", "max brightness", "brightness half",
+           "brightness full", "brightness to half", "brightness to full",
+           "set the brightness to half", "set the brightness to full"]
     return ex
 
 # Music (Spotify on this PC). These words mean a command is about the music.
@@ -540,9 +571,11 @@ def interpret(tokens, voices=None, playlists=None):
 
     # LED strip (Home Assistant): "strip"/"led" words, or a colour with "lights"
     colour = find_colour(text)
+    level_word = toks & (HALF_WORDS | FULL_WORDS) or _has(text, "all the way up") or \
+        (_has(text, "all the way") and "brighten" in toks)
     room_preset = (toks & LIGHT_WORDS and toks & ROOM_PRESET_WORDS and not colour
-                   and find_number(tokens) is None)
-    if toks & LED_WORDS or (toks & LIGHT_WORDS and not room_preset):
+                   and find_number(tokens) is None and not level_word)
+    if toks & LED_WORDS or "brightness" in toks or (toks & LIGHT_WORDS and not room_preset):
         led_cmd = _interpret_led(tokens, toks, colour)
         if led_cmd:
             return C("led", led_cmd)
@@ -619,6 +652,12 @@ def _interpret_led(tokens, toks, colour):
     n = find_number(tokens)
     if n is not None and 1 <= n <= 100:
         return ("brightness", n)
+    if toks & HALF_WORDS:
+        return ("brightness", 50)
+    text = " ".join(tokens)
+    if toks & FULL_WORDS or _has(text, "all the way up") or \
+            (_has(text, "all the way") and toks & {"brighten", "brighter"}):
+        return ("brightness", 100)
     if toks & {"brighter", "brighten", "up"}:
         return ("step", 25)
     if toks & {"dimmer", "dim", "down", "darker"}:

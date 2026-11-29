@@ -110,8 +110,11 @@ SECTIONS = [
     ]),
     ("Lights and Tiger itself", [
         ("Lights", ["lights on", "lights off", "lights blue", "make the lights warm white",
-                    "lights fifty percent", "lights brighter", "lights dimmer"],
+                    "lights brighter", "lights dimmer"],
          "Home Assistant (needs setting up first)"),
+        ("Set brightness", ["dim the lights to thirty percent", "lights at sixty",
+                            "set the brightness to forty five percent", "lights to half",
+                            "full brightness"], "Any 5% step from 5 to 100%"),
         ("Room presets", ["lights down", "dim the lights", "lights up"], "Dim / full brightness"),
         ("Pause / resume", ["go to sleep", "stop listening", "wake up"], "Only 'wake up' works while asleep"),
         ("Help", ["help", "what can you do"], "Tiger reads a few examples"),

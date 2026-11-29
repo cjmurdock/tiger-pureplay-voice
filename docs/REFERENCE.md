@@ -66,7 +66,8 @@ ignores polite filler, so these all work the same:
 | Other | switch hands · mute |
 | Questions | how far · what's the yardage · how am I doing · what club am I hitting |
 | Lights (Home Assistant) | lights down · dim the lights · lights up |
-| LED strip (Home Assistant) | lights on · lights off · lights blue · make the lights warm white · lights fifty percent · lights brighter · lights dimmer — "led", "strip" and "light strip" work too. "Lights up / lights down / dim the lights / brighten the lights" are the room-light presets (`light_entity`). |
+| LED strip (Home Assistant) | lights on · lights off · lights blue · make the lights warm white · lights brighter · lights dimmer — "led", "strip" and "light strip" work too. "Lights up / lights down / dim the lights / brighten the lights" are the room-light presets (`light_entity`). |
+| Lights to a set brightness (Home Assistant) | dim the lights to thirty percent · set the lights to forty five percent · turn the lights down to twenty percent · lights at sixty · bring the lights up to eighty percent · set the brightness to fifty percent · lights to half · full brightness — any 5% step from 5 to 100% (other numbers like "thirty three percent" work too if heard). Goes to the LED strip, or to `light_entity` if there's no strip. |
 | Music (Spotify) | play music · pause · stop the music · next song · skip this song · previous song · what's playing · who is this · music louder · turn the music down · music volume forty |
 | Music, with Spotify connected | play my golf bangers (any playlist by name) · shuffle my chill playlist · play my liked songs · shuffle on · shuffle off · like this song |
 | Tiger's voice | switch to Linda · use Mark · change your voice to Richard · let me hear Zira · next voice · what voices do you have |
