@@ -422,6 +422,14 @@ COMMON_WORDS = {"hey", "hi", "ok", "okay", "yes", "yeah", "no", "nope", "golf", 
                 "computer", "game", "play", "player", "turn", "caddie", "caddy", "pro", "coach", "buddy"}
 
 
+# Real commands are short: the longest example is 10 words ("bring the led lights down to
+# twenty five percent"), plus room for "could you please". Longer sentences are conversation.
+MAX_COMMAND_WORDS = 13
+# "nice shot tiger ...", "dim the lights tiger dim the lights ..." - but not a whole sentence
+# of chatter in front of the wake word.
+MAX_WORDS_BEFORE_WAKE = 4
+
+
 def check_wake_word(word):
     """(error, warning) for a proposed wake word; error means it can't be used."""
     w = (word or "").strip().lower()
@@ -530,12 +538,20 @@ class Vocabulary:
 
     def parse(self, text):
         """Return a Command for recognised text, or None if it is not a wake-word command.
-        The wake word may come after other speech ("nice shot tiger eight iron"); the last
-        wake word that is followed by an understandable request wins."""
+        The wake word may come after a few words of other speech ("nice shot tiger eight
+        iron"); the last wake word that is followed by an understandable request wins.
+
+        Room conversation comes out of the recogniser as long strings of Tiger's own words
+        ("right tiger what i have a eight light yards ... wedge"), so a wake word with more
+        than MAX_WORDS_BEFORE_WAKE words in front of it, or more than MAX_COMMAND_WORDS
+        after it, is not taken as a command."""
         words = [w for w in text.lower().split() if w != "[unk]"]
-        for i in range(len(words) - 1, -1, -1):
+        for i in range(min(len(words) - 1, MAX_WORDS_BEFORE_WAKE), -1, -1):
             if words[i] == self.wake_word:
-                cmd = interpret(words[i + 1:], self.voices, self.playlists)
+                rest = words[i + 1:]
+                if len(rest) > MAX_COMMAND_WORDS:
+                    continue
+                cmd = interpret(rest, self.voices, self.playlists)
                 if cmd:
                     return cmd
         return None

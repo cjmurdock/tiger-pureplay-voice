@@ -910,11 +910,11 @@ class SettingsWindow:
         ttk.Separator(tab).pack(fill="x", pady=16)
         ttk.Label(tab, text="How sure Tiger must be before acting", style="Big.TLabel").pack(anchor="w")
         ttk.Label(tab, text="Move right if Tiger acts on things you didn't say. Move left if it "
-                            "ignores you. 0.55 suits most rooms.",
+                            "ignores you. 0.85 suits most rooms.",
                   style="Hint.TLabel", wraplength=590).pack(anchor="w", pady=(2, 6))
         conf = ttk.Frame(tab)
         conf.pack(fill="x")
-        self.conf_var = tk.DoubleVar(value=float(self.cfg.get("min_confidence", 0.55)))
+        self.conf_var = tk.DoubleVar(value=float(self.cfg.get("min_confidence", 0.85)))
         ttk.Label(conf, text="Relaxed").pack(side="left")
         ttk.Scale(conf, from_=0.30, to=0.90, variable=self.conf_var,
                   command=lambda _: self.on_conf()).pack(side="left", fill="x", expand=True, padx=8)

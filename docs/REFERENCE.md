@@ -204,8 +204,11 @@ said "nineties". The sign-in is saved in `spotify_token.json` (kept by updates, 
   The key is private: don't share your config.json.
 - **`player_names`**: `{"Pureplay name": "name to say"}`, e.g. `{"cjmurdock": "Cameron"}`.
 - **`voice.confirm_hotkeys`**: `"beep"`, `"voice"` (says the action) or `"none"`.
-- **`min_confidence`**: raise it (e.g. 0.7) if Tiger acts on things you didn't say, lower it if it
-  ignores you.
+- **`min_confidence`**: default 0.85. Raise it if Tiger acts on things you didn't say, lower it
+  (e.g. 0.7) if it ignores you. Copies set up before 2026-12-01 had 0.55, which let room
+  conversation through; Tiger raises an untouched 0.55 to 0.85 once (and notes that with
+  `min_confidence_updated`). Tiger also ignores a wake word with more than 4 words in front of it
+  or more than 13 after it, since real commands are short.
 - **`hotkeys`**: change these if you rebind keys in Pureplay. Combos look like `"ctrl+m"`.
 - **`units`**: `"yards"` or `"metres"`.
 - **`game_window_title`**: Tiger brings the Pureplay window to the front before pressing keys. If keys

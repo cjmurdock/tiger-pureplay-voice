@@ -10,7 +10,7 @@ import time
 
 from . import config_store, keys
 from .config_store import ConfigError
-from .commands import Vocabulary, club_spoken, pick_club_for, number_phrases, spoken_number
+from .commands import Vocabulary, MAX_COMMAND_WORDS, club_spoken, pick_club_for, number_phrases, spoken_number
 from .pureplay_api import PurePlayClient, ApiError
 from . import music
 from .spotify_web import SpotifyWeb, SpotifyError, speakable
@@ -19,6 +19,9 @@ log = logging.getLogger("tiger")
 heard_log = logging.getLogger("tiger.heard")
 LOG_FILE = "tiger_log.txt"
 FOLLOWUP_S = 5      # after "Tiger" alone (or an unfinished command), keep listening this long
+FOLLOWUP_MAX_WORDS = 4   # only a short start ("tiger", "tiger turn the") waits for the rest
+DEFAULT_MIN_CONFIDENCE = 0.85
+OLD_DEFAULT_MIN_CONFIDENCE = 0.55   # before 2026-12-01; acted on mumbled room conversation
 
 M_TO_YD = 1.09361
 M_TO_FT = 3.28084
@@ -215,7 +218,8 @@ class Tiger:
         woke = self.vocab.wake_word in text.split()
         follow = self._followup
         self._followup = None
-        if cmd is None and not woke and follow and time.monotonic() < follow[1]:
+        if (cmd is None and not woke and follow and time.monotonic() < follow[1]
+                and len(text.split()) <= MAX_COMMAND_WORDS):
             # "Tiger ... (waits for the music to dip) ... pause": the first part ended at the
             # pause, so this sentence finishes it.
             for joined in (f"{follow[0]} {text}", f"{self.vocab.wake_word} {text}"):
@@ -225,16 +229,18 @@ class Tiger:
                     break
         if cmd is None:
             log.debug("Ignored: %r (%.2f)", text, conf)
-            if woke:
+            if woke and len(text.split()) <= FOLLOWUP_MAX_WORDS and conf >= self.min_confidence():
                 heard_log.info("heard %r (%.2f): not a command (yet); listening %ds for the rest",
                                text, conf, FOLLOWUP_S)
                 self._followup = (text, time.monotonic() + FOLLOWUP_S)
                 if self.ducker is not None:
                     self.ducker.hold("listening", FOLLOWUP_S)
+            elif woke:
+                heard_log.info("heard %r (%.2f): not a command", text, conf)
             return
         if self.ducker is not None:
             self.ducker.release("listening", after=0.6)
-        min_conf = self.cfg.get("min_confidence", 0.55)
+        min_conf = self.min_confidence()
         if conf < min_conf:
             print(f"  heard '{text}' but not sure ({conf:.2f} < {min_conf}); ignoring")
             heard_log.info("heard %r (%.2f): not sure enough (needs %.2f), ignored", text, conf, min_conf)
@@ -255,6 +261,12 @@ class Tiger:
         except Exception:
             log.exception("Command failed: %s", text)
             self.speaker.say("Sorry, that didn't work.")
+
+    def min_confidence(self):
+        try:
+            return float(self.cfg.get("min_confidence", DEFAULT_MIN_CONFIDENCE))
+        except (TypeError, ValueError):
+            return DEFAULT_MIN_CONFIDENCE
 
     def explain(self, e):
         if e.code == "disconnected":
@@ -1017,10 +1029,26 @@ class Tiger:
 # ---------------------------------------------------------------------------
 def load_config(base_dir):
     try:
-        return config_store.load_config(base_dir)
+        cfg = config_store.load_config(base_dir)
     except ConfigError as e:
         print(e)
         sys.exit(1)
+    return raise_old_confidence(base_dir, cfg)
+
+
+def raise_old_confidence(base_dir, cfg):
+    """One-time change for copies set up before 2026-12-01: the old default confidence (0.55)
+    let Tiger act on mumbled room conversation, so it is raised to the new default once.
+    A value someone picked themselves (anything but 0.55) is left alone, and so is 0.55 if
+    they set it back after this change."""
+    if cfg.get("min_confidence_updated") or cfg.get("min_confidence") != OLD_DEFAULT_MIN_CONFIDENCE:
+        return cfg
+    try:
+        return config_store.update_config(base_dir, {"min_confidence": DEFAULT_MIN_CONFIDENCE,
+                                                     "min_confidence_updated": True})
+    except (ConfigError, OSError) as e:
+        log.warning("Couldn't raise min_confidence: %s", e)
+        return cfg
 
 
 def main(argv=None):

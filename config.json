@@ -10,7 +10,7 @@
     "sample_rate": 16000
   },
   "vosk_model": "models/vosk-model-small-en-us-0.15",
-  "min_confidence": 0.55,
+  "min_confidence": 0.85,
   "units": "yards",
   "voice": {
     "enabled": true,
