@@ -116,6 +116,8 @@ SECTIONS = [
                             "set the brightness to forty five percent", "lights to half",
                             "full brightness"], "Any 5% step from 5 to 100%"),
         ("Room presets", ["lights down", "dim the lights", "lights up"], "Dim / full brightness"),
+        ("Projector", ["projector on", "turn off the projector"],
+         "Runs your on/off commands (needs setting up first)"),
         ("Pause / resume", ["go to sleep", "stop listening", "wake up"], "Only 'wake up' works while asleep"),
         ("Help", ["help", "what can you do"], "Tiger reads a few examples"),
         ("This command list", ["show the commands", "what can I say", "close the commands"],

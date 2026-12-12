@@ -397,6 +397,17 @@ COMMANDS_EXAMPLES += ["commands", "voice commands", "command list", "list of com
                       "what can i say", "list the commands", "commands please",
                       "show me what i can say", "shut the commands", "put the commands away"]
 CLOSE_WORDS = {"close", "hide", "exit", "shut", "dismiss", "away"}
+# Projector power (runs the on/off commands set in config.json "projector").
+PROJECTOR_WORDS = {"projector"}
+PROJECTOR_OFF_WORDS = {"off", "down", "shut", "kill", "stop"}
+PROJECTOR_EXAMPLES = []
+for _t in ("the projector", "projector"):
+    PROJECTOR_EXAMPLES += [f"turn on {_t}", f"turn {_t} on", f"switch on {_t}", f"switch {_t} on",
+                           f"power on {_t}", f"power up {_t}", f"start {_t}", f"wake up {_t}",
+                           f"turn off {_t}", f"turn {_t} off", f"switch off {_t}", f"switch {_t} off",
+                           f"power off {_t}", f"power down {_t}", f"shut down {_t}",
+                           f"shut off {_t}", f"kill {_t}"]
+PROJECTOR_EXAMPLES += ["projector on", "projector off", "projector please", "projector"]
 VOICE_NAME_PREFIXES = ["", "switch to", "switch voice to", "switch the voice to", "change to",
                        "change voice to", "change your voice to", "change the voice to",
                        "use", "use the voice", "try", "let me hear", "talk like", "voice",
@@ -408,7 +419,7 @@ def reserved_words():
     return set(FILLERS) | set(CLUB_LOOKUP) | NUMBER_WORDS | LITTLE | LOTS | \
         {w for phrases, _ in HOTKEY_INTENTS for p in phrases for w in p.split()} | \
         {w for c in CLUB_LOOKUP for w in c.split()} | VOICE_CUES | TALK_WORDS | \
-        {"settings", "setting", "commands", "command", "voice", "voices", "louder", "quieter", "faster", "slower"} | \
+        {"settings", "setting", "commands", "command", "projector", "voice", "voices", "louder", "quieter", "faster", "slower"} | \
         LED_WORDS | {w for c in COLOURS for w in c.split()} | \
         {"percent", "brightness", "brighter", "dimmer"} | MUSIC_WORDS | \
         {"play", "pause", "unpause", "resume", "shuffle", "playing", "louder", "quieter"}
@@ -485,6 +496,7 @@ class Vocabulary:
         ex += VOICE_EXAMPLES
         ex += SETTINGS_EXAMPLES
         ex += COMMANDS_EXAMPLES
+        ex += PROJECTOR_EXAMPLES
         for word in v.voices:
             for p in VOICE_NAME_PREFIXES:
                 ex.append(f"{p} {word}".strip())
@@ -585,6 +597,10 @@ def interpret(tokens, voices=None, playlists=None):
         if toks & CLOSE_WORDS:
             return C("commands_close")
         return C("commands_open")
+
+    # Projector power
+    if toks & PROJECTOR_WORDS:
+        return C("projector", "off" if toks & PROJECTOR_OFF_WORDS else "on")
 
     # Music (Spotify). Checked before Tiger's own voice so "music louder" isn't Tiger's volume.
     music_cmd = _interpret_music(text, tokens, toks, playlists or {})

@@ -87,6 +87,10 @@
     "auto_dim_on_round_start": false,
     "auto_brighten_on_round_end": false
   },
+  "projector": {
+    "on_command": "",
+    "off_command": ""
+  },
   "music": {
     "enabled": false,
     "volume": 60,

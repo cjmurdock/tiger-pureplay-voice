@@ -529,6 +529,23 @@ class Tiger:
             log.warning("Home Assistant call failed: %s", e)
             self.speaker.say("I couldn't reach Home Assistant.")
 
+    # ---------- projector power ----------
+    async def do_projector(self, state):
+        """Run the projector on/off command from config.json "projector" (e.g. a script that
+        switches a smart plug and the Windows displays). Runs in the background."""
+        cmd = (self.cfg.get("projector") or {}).get(f"{state}_command", "").strip()
+        if not cmd:
+            self.speaker.say("The projector isn't set up in my config.")
+            return
+        try:
+            subprocess.Popen(cmd, shell=True, cwd=self.base_dir,
+                             creationflags=0x08000000 if sys.platform == "win32" else 0)  # no window
+        except OSError as e:
+            log.warning("Projector %s command failed: %s", state, e)
+            self.speaker.say("Sorry, that didn't work.")
+            return
+        self.speaker.say("Turning the projector on." if state == "on" else "Turning the projector off.")
+
     # ---------- music (Spotify) ----------
     def music_status(self):
         m = music.settings(self.cfg)

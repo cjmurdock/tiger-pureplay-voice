@@ -44,6 +44,8 @@ FIXED = [
     "At the pin.", "Aim reset.", "I don't have a distance right now.", "There's no round in play.",
     "No club yet.", "Home Assistant isn't set up in my config.",
     "The lights aren't set up in my config.", "I couldn't reach Home Assistant.",
+    "Turning the projector on.", "Turning the projector off.",
+    "The projector isn't set up in my config.",
     "I'm listening.", "This is the only voice on this PC.", "I can't see the voices on this PC.",
     "That's as fast as I go.", "That's as slow as I go.", "Faster.", "Slower.",
     "That's as loud as I go.", "That's as quiet as I go.", "Louder.", "Quieter.",
