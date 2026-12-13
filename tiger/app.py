@@ -574,10 +574,10 @@ class Tiger:
     async def refresh_playlists(self):
         try:
             pls = await asyncio.to_thread(self.spotify.playlists)
-        except SpotifyError as e:
-            log.info("Couldn't get Spotify playlists: %s", e)
+            await asyncio.to_thread(self.spotify.save_playlists, pls)
+        except Exception as e:  # SpotifyError, or network/SSL errors from the token refresh
+            log.warning("Couldn't get Spotify playlists: %s: %s", type(e).__name__, e)
             return
-        await asyncio.to_thread(self.spotify.save_playlists, pls)
         if [p["name"] for p in pls] != [p["name"] for p in self.playlists]:
             self.playlists = pls
             self.rebuild_vocab()
