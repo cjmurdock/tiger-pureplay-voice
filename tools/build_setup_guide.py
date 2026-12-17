@@ -115,7 +115,7 @@ def story():
              "Double-click <b>Tiger Settings.bat</b>. On the <b>Microphone</b> tab, choose your mic, "
              "talk from where you stand to hit and watch the level bar move, then press <b>Use this "
              "microphone</b>. While you're there, pick a voice on the <b>Voice</b> tab and enter your "
-             "carry distances on the <b>Distances</b> tab, or come back to them later."),
+             "clubs and carry distances on the <b>Bag</b> tab, or come back to them later."),
         step(5, "Turn on Pureplay's accessory settings",
              "In Pureplay, open <b>Settings &gt; Accessories</b> and set: <b>Allow apps from: This PC</b> "
              "\u00b7 <b>Ask about new apps: on</b> \u00b7 <b>Let Apps Change Aim and Club: on</b>. "
@@ -145,10 +145,13 @@ def story():
         "before acting. Move that slider toward Strict if Tiger acts on things you didn't say, or toward "
         "Relaxed if it ignores you. You can also change the <b>wake word</b> from \u201cTiger\u201d to "
         "another word here (one you won't say by accident, like jarvis); Tiger restarts to use it.",
-        "<b>Distances</b>: a backup carry for each club. When club suggestion is on in Pureplay, Tiger "
-        "uses Pureplay's suggested club from the player's own bag instead. These numbers are used when "
-        "suggestion is off, or for \u201cwhat should I hit from one fifty\u201d when that isn't your "
-        "distance. The ones that come with Tiger are placeholders.",
+        "<b>Bag</b>: your clubs, a backup carry for each, and your own names for them. When club "
+        "suggestion is on in Pureplay, Tiger uses Pureplay's suggested club from the player's own bag "
+        "instead; these carries are used when suggestion is off, or for \u201cwhat should I hit from "
+        "one fifty\u201d when that isn't your distance. <b>Also call it</b> takes your own names, "
+        "separated by commas (\u201c56 degree\u201d for a sand wedge, \u201crescue\u201d for a "
+        "hybrid). <b>Add a club</b> adds one that isn't listed; <b>Reset to Tiger's bag</b> puts "
+        "back the standard set. Updates never change your bag.",
         "<b>Players</b>: how Tiger says each player's name. Pureplay names like \u201ccjmurdock\u201d can "
         "be said as a real name (\u201cCameron, you're up\u201d). Players appear once Tiger has seen "
         "them in a round, or type a name in yourself.",

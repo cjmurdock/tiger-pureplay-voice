@@ -65,7 +65,8 @@ class Tiger:
         self._spotify_token_mtime = None
         self.vocab = Vocabulary.build(cfg.get("wake_word", "tiger"),
                                       [v["name"] for v in self.voices],
-                                      [p["name"] for p in self.playlists])
+                                      [p["name"] for p in self.playlists],
+                                      cfg.get("club_names") or {})
         self.listener = None                # set once the mic is open
         self.input_mode = "mic"
         self._cfg_mtime = config_store.config_mtime(base_dir)
@@ -180,6 +181,9 @@ class Tiger:
             if self.listener is not None:
                 self.listener.set_device((new.get("mic") or {}).get("device"))
                 print("[Tiger] Switching microphone.")
+        if (old.get("club_names") or {}) != (new.get("club_names") or {}):
+            self.rebuild_vocab()            # your own club names, from Tiger Settings > Bag
+            self.status("Club names updated.")
         if old.get("wake_word") != new.get("wake_word"):
             self.status("The wake word changes the next time Tiger starts.")
 
@@ -586,7 +590,8 @@ class Tiger:
     def rebuild_vocab(self):
         self.vocab = Vocabulary.build(self.cfg.get("wake_word", "tiger"),
                                       [v["name"] for v in self.voices],
-                                      [p["name"] for p in self.playlists])
+                                      [p["name"] for p in self.playlists],
+                                      self.cfg.get("club_names") or {})
         if self.listener is not None:
             self.listener.set_grammar(self.vocab.grammar())
 

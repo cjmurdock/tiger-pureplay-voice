@@ -128,13 +128,89 @@ def club_spoken(club_type):
     return words[0] if words else (club_type or "unknown club")
 
 
-def find_club(text):
-    """Club type named in the text, or None. text is space-joined lowercase words."""
-    padded = f" {text} "
-    for phrase, ctype in CLUB_LOOKUP.items():
-        if f" {phrase} " in padded:
+# The bag Tiger ships with (Tiger Settings > Bag > Reset puts this back). Carry in yards.
+DEFAULT_CARRY_YARDS = {"Driver": 240, "Wood3": 220, "Wood5": 205, "Hybrid4": 190, "Iron4": 185,
+                       "Iron5": 175, "Iron6": 165, "Iron7": 155, "Iron8": 145, "Iron9": 135,
+                       "PitchingWedge": 125, "GapWedge": 110, "SandWedge": 95, "LobWedge": 80}
+
+# Every club type the Accessory API knows, longest first (for lists and sorting).
+ALL_CLUB_TYPES = (["Driver"] + [f"Wood{n}" for n in range(2, 10)] +
+                  [f"Hybrid{n}" for n in range(2, 10)] + [f"Iron{n}" for n in range(1, 10)] +
+                  ["PitchingWedge", "GapWedge", "SandWedge", "LobWedge", "Putter"])
+
+# Words a club name may use even though commands use them too.
+CLUB_NAME_OK = {"degree", "degrees", "wedge", "iron", "wood", "hybrid", "rescue", "my", "the",
+                "big", "stick", "flat", "stick", "lob", "sand", "gap", "pitching", "approach"}
+
+
+def club_name_words(name):
+    """How a club name someone typed is spoken: "56°" -> "fifty six degree"."""
+    text = (name or "").replace("\u00b0", " degree ").replace("*", " degree ")
+    return " ".join(playlist_words(text))
+
+
+def club_lookup(club_names=None):
+    """{spoken phrase: club type}: Tiger's own names plus the person's (Tiger Settings > Bag)."""
+    lookup = dict(CLUB_LOOKUP)
+    for ctype, names in (club_names or {}).items():
+        for name in names or []:
+            spoken = club_name_words(name)
+            if spoken and spoken not in lookup:
+                lookup[spoken] = ctype
+    return lookup
+
+
+def _number_only(phrase):
+    return all(w in NUMBER_WORDS for w in phrase.split())
+
+
+def find_club(text, lookup=None):
+    """Club type named in the text, or None. text is space-joined lowercase words.
+
+    Longer names win ("fifty six degree" over "fifty six"). A name that is only a number
+    ("fifty six") doesn't count next to other numbers ("one fifty six") or in a distance
+    question ("what should I hit from fifty six"), so it can't steal a yardage.
+    """
+    words = text.split()
+    toks = set(words)
+    for phrase, ctype in sorted((lookup or CLUB_LOOKUP).items(), key=lambda kv: -len(kv[0])):
+        pw = phrase.split()
+        for i in range(len(words) - len(pw) + 1):
+            if words[i:i + len(pw)] != pw:
+                continue
+            if _number_only(phrase):
+                before = words[i - 1] if i else ""
+                after = words[i + len(pw)] if i + len(pw) < len(words) else ""
+                if before in NUMBER_WORDS or after in NUMBER_WORDS or before == "oh" or \
+                        after in ("yards", "yard", "degrees", "degree") or \
+                        toks & {"from", "for", "yards", "yard", "got", "have", "left", "right"}:
+                    continue
             return ctype
     return None
+
+
+def check_club_names(club_names):
+    """Problems with the names someone gave their clubs, as sentences ([] if none)."""
+    problems = []
+    seen = {w: t for w, t in CLUB_LOOKUP.items()}
+    reserved = reserved_words() - NUMBER_WORDS - CLUB_NAME_OK - \
+        {w for c in CLUB_LOOKUP for w in c.split()}
+    for ctype, names in (club_names or {}).items():
+        for name in names or []:
+            spoken = club_name_words(name)
+            if not spoken:
+                problems.append(f"\"{name}\" has nothing Tiger can say.")
+                continue
+            other = seen.get(spoken)
+            if other is not None and other != ctype:
+                problems.append(f"\"{name}\" is already the {club_spoken(other)}.")
+                continue
+            clash = [w for w in spoken.split() if w in reserved]
+            if clash:
+                problems.append(f"\"{name}\" uses \"{clash[0]}\", which is part of another command.")
+                continue
+            seen[spoken] = ctype
+    return problems
 
 
 # Hotkey intents: (phrases any of which triggers it, hotkey name from config.json).
@@ -486,11 +562,12 @@ class Vocabulary:
     examples: list = field(default_factory=list)
     voices: dict = field(default_factory=dict)     # spoken word -> voice name
     playlists: dict = field(default_factory=dict)  # spoken form -> Spotify playlist name
+    clubs: dict = field(default_factory=dict)      # spoken club name -> club type
 
     @classmethod
-    def build(cls, wake_word="tiger", voice_names=(), playlist_names=()):
+    def build(cls, wake_word="tiger", voice_names=(), playlist_names=(), club_names=None):
         v = cls(wake_word=wake_word.lower().strip(), voices=voice_words(voice_names),
-                playlists=playlist_lookup(playlist_names))
+                playlists=playlist_lookup(playlist_names), clubs=club_lookup(club_names))
         ex = v.examples
         ex += music_examples(v.playlists)
         ex += VOICE_EXAMPLES
@@ -500,7 +577,7 @@ class Vocabulary:
         for word in v.voices:
             for p in VOICE_NAME_PREFIXES:
                 ex.append(f"{p} {word}".strip())
-        clubs = list(CLUB_LOOKUP)
+        clubs = list(v.clubs)
         for p in PREFIXES:
             for c in clubs:
                 ex.append(f"{p} {c}".strip())
@@ -563,7 +640,7 @@ class Vocabulary:
                 rest = words[i + 1:]
                 if len(rest) > MAX_COMMAND_WORDS:
                     continue
-                cmd = interpret(rest, self.voices, self.playlists)
+                cmd = interpret(rest, self.voices, self.playlists, self.clubs)
                 if cmd:
                     return cmd
         return None
@@ -574,7 +651,7 @@ def _has(text, *phrases):
     return any(f" {p} " in padded for p in phrases)
 
 
-def interpret(tokens, voices=None, playlists=None):
+def interpret(tokens, voices=None, playlists=None, clubs=None):
     """Map the words after the wake word to a Command, or None.
 
     voices: {spoken word: voice name} for the voices installed on this PC.
@@ -650,7 +727,7 @@ def interpret(tokens, voices=None, playlists=None):
             and not toks & {"far", "distance", "yardage", "club", "hit"}:
         return C("aim_pin")
     side = "left" if "left" in toks else "right" if "right" in toks else None
-    if side and not find_club(text) and not toks & {"handed", "hands", "hand"}:
+    if side and not find_club(text, clubs) and not toks & {"handed", "hands", "hand"}:
         sign = -1 if side == "left" else 1
         n = find_number(tokens)
         if n is None or not 1 <= n <= 45:
@@ -659,7 +736,7 @@ def interpret(tokens, voices=None, playlists=None):
 
     # club for a distance
     n = find_number(tokens)
-    club = find_club(text)
+    club = find_club(text, clubs)
     if n is not None and n >= 20 and not club and \
             (toks & {"club", "hit", "for", "from", "yards", "yard", "got", "have"}):
         return C("club_for", n)

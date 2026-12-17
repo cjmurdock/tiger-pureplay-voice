@@ -99,9 +99,16 @@ Say **"Tiger, open settings"**, or double-click **Tiger Settings.bat** (or run
   It must be one word, not a word Tiger's commands use, and known to the speech model (checked);
   common or golf words ("hey", "caddie") get a warning because they come up in normal talk. A
   running Tiger is restarted so the new word works straight away (`wake_word` in config.json).
-- **Distances:** backup carry for each club (`carry_yards`), used only when Pureplay's club
-  suggestion is off or you ask about a distance other than the one you have. Blank means the club
-  isn't in your bag.
+- **Bag:** your clubs. **Carry** (yards, `carry_yards`) is used when Pureplay's club suggestion is
+  off or you ask about a distance other than the one you have; blank means you don't carry that
+  club. **Also call it** (`club_names`) adds your own names, separated by commas: "56 degree,
+  fifty six" on the sand wedge makes "Tiger, give me the 56 degree" work; "rescue" on a hybrid,
+  "flat stick" on the putter. Digits and ° are read out ("56°" = "fifty six degree"). A name
+  that's only a number ("fifty six") is ignored next to other numbers or in a distance question,
+  so "what should I hit from one fifty six" still asks about 156 yards; "56 degree" is the safest
+  kind of name. Names already used by another club or by a command (like "left") are refused.
+  **Add a club** shows clubs not in the list (1 iron, 2/6/8 wood, 7–9 hybrid); **Reset to Tiger's
+  bag** puts back the standard clubs and distances. Your bag is yours: updates never change it.
 - **Players:** how Tiger says each Pureplay player's name (`player_names`), e.g. "cjmurdock" → "Cameron"
   in "you're up" and the score. Names appear once Tiger has seen them; **Test** says "<name>, you're up."
 - **Music:** turn music control on, set the **music volume** and how far it's **turned down**
@@ -190,6 +197,8 @@ said "nineties". The sign-in is saved in `spotify_token.json` (kept by updates, 
   have) uses Pureplay's suggestion from the player's own bag. These numbers are used for other
   distances and when suggestion is off. Club names are
   `Driver`, `Wood3`, `Hybrid4`, `Iron7`, `PitchingWedge`, `GapWedge`, `SandWedge`, `LobWedge`.
+- **`club_names`**: your own names for clubs, e.g. `{"SandWedge": ["56 degree", "fifty six"]}`
+  (set on the Bag tab). Updates never add to or change `carry_yards` or `club_names`.
   The numbers in it are placeholders, so replace them with yours.
 - **`announce`**: `your_turn` and `distance_on_turn` are the callouts when a shot is set up.
   Set `shot_result` to `true` for "Carry 152. 18 to go." after each shot.

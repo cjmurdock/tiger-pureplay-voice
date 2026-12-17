@@ -21,7 +21,7 @@ GRID = Color(0.82, 0.86, 0.84)
 GREY = Color(0.333333, 0.333333, 0.333333)
 
 TITLE = ParagraphStyle("title", fontName="Helvetica-Bold", fontSize=24, leading=26,
-                       textColor=GREEN, alignment=TA_CENTER)
+                       textColor=GREEN, alignment=TA_CENTER, spaceAfter=10)
 INTRO = ParagraphStyle("intro", fontName="Helvetica", fontSize=10.5, leading=14, textColor=GREY,
                        spaceAfter=8)
 H = ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=13.5, leading=17, textColor=GREEN,
@@ -51,6 +51,8 @@ SECTIONS = [
         ("Pick a club", ["give me a seven iron", "can I get the driver", "I'll hit a pitching wedge",
                          "let's go with a three wood", "hand me a sand wedge", "putter please"],
          "Selects that club"),
+        ("Your own club names", ["give me the fifty six degree", "hand me the rescue"],
+         "Names you add in Tiger Settings \u2192 Bag"),
         ("Club for a distance", ["what should I hit from one fifty", "club for a hundred and twenty",
                                  "what club for one oh five", "I've got one forty"],
          "Picks from your carry distances"),
@@ -183,7 +185,8 @@ def check_examples():
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from tiger.commands import Vocabulary
     v = Vocabulary.build(voice_names=["Linda", "Mark", "Richard",
-                                      "Zira"], playlist_names=["Golf Mix", "Chill Vibes"])
+                                      "Zira"], playlist_names=["Golf Mix", "Chill Vibes"],
+                         club_names={"SandWedge": ["56 degree"], "Hybrid4": ["rescue"]})
     bad = []
     for title, rows in SECTIONS:
         for _, says, _ in rows:

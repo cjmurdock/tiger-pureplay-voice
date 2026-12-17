@@ -2,7 +2,7 @@
 
     Voice        pick a voice, hear a preview, set speed and volume
     Microphone   pick the mic, watch a live level meter, set how sure Tiger must be
-    Distances    your carry distance for each club
+    Bag          your clubs: carry distances and your own names for them
     Music        Spotify: music volume, turning it down for voices, playlists by name
     Status       is Tiger running, is it paired with Pureplay (and how), re-pair
 
@@ -28,7 +28,9 @@ from .config_store import ConfigError, get, tiger_is_running
 
 PREVIEW_TEXT = "You're up. One fifty to the pin."
 
-# Clubs shown on the Distances tab, longest first (Accessory API club types).
+from .commands import ALL_CLUB_TYPES
+
+# Clubs always shown on the Bag tab, longest first (Accessory API club types).
 CLUB_ORDER = (["Driver", "Wood3", "Wood4", "Wood5", "Wood7", "Wood9",
                "Hybrid2", "Hybrid3", "Hybrid4", "Hybrid5", "Hybrid6"] +
               [f"Iron{n}" for n in range(2, 10)] +
@@ -1078,50 +1080,130 @@ class SettingsWindow:
         self.save_later("conf", lambda: {"min_confidence": round(self.conf_var.get(), 2)},
                         "Sensitivity saved")
 
-    # ------------------------------------------------------------------ distances tab
+    # ------------------------------------------------------------------ bag tab
     def build_distance_tab(self):
         tab = ttk.Frame(self.nb, padding=12)
-        self.nb.add(tab, text="Distances")
-        self.tabs["Distances"] = tab
-        ttk.Label(tab, text="For the shot in front of you (\"what club should I hit\"), Tiger uses "
-                            "Pureplay's suggested club, which comes from the player's own bag in "
-                            "Pureplay, whenever club suggestion is on in Pureplay.\n\nThese "
-                            "distances are only a backup: for \"what should I hit from one fifty\" "
-                            "when that isn't the distance you have, and when club suggestion is off. "
-                            "Carry in yards; leave a club blank if it isn't in your bag.",
-                  style="Hint.TLabel", wraplength=590, justify="left").pack(anchor="w")
-        grid = ttk.Frame(tab)
-        grid.pack(fill="x", pady=(10, 0))
+        self.nb.add(tab, text="Bag")
+        self.tabs["Bag"] = tab
+        ttk.Label(tab, text="Your clubs. Carry is in yards: Tiger uses it for \"what should I hit "
+                            "from one fifty\" and when Pureplay's club suggestion is off (with it on, "
+                            "Pureplay picks from your Pureplay bag). Leave a carry blank for a club "
+                            "you don't carry.\n\"Also call it\" adds your own names, separated by "
+                            "commas, e.g. 56 degree, fifty six for a sand wedge, or rescue for a "
+                            "hybrid. Then \"Tiger, give me the 56 degree\" works. These are your "
+                            "settings: Tiger updates never change them.",
+                  style="Hint.TLabel", wraplength=700, justify="left").pack(anchor="w")
+        self.bag_grid = ttk.Frame(tab)
+        self.bag_grid.pack(fill="x", pady=(10, 0))
         carries = self.cfg.get("carry_yards") or {}
-        clubs = CLUB_ORDER + [c for c in carries if c not in CLUB_ORDER]
-        self.carry_vars = {}
-        per_col = (len(clubs) + 1) // 2
+        names = self.cfg.get("club_names") or {}
+        self.bag_clubs = [c for c in ALL_CLUB_TYPES
+                          if c in CLUB_ORDER or c == "Putter" or c in carries or names.get(c)]
+        self.carry_vars, self.name_vars = {}, {}
+        for c in ALL_CLUB_TYPES:
+            self.carry_vars[c] = tk.StringVar(value=str(carries[c]) if carries.get(c) is not None
+                                              and c in carries else "")
+            self.name_vars[c] = tk.StringVar(value=", ".join(names.get(c) or []))
+        self.draw_bag()
+
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Label(row, text="Add a club").pack(side="left", padx=(0, 6))
+        self.add_club_var = tk.StringVar()
+        self.add_club_box = ttk.Combobox(row, textvariable=self.add_club_var, state="readonly",
+                                         width=16)
+        self.add_club_box.pack(side="left")
+        ttk.Button(row, text="Add", command=self.add_bag_club).pack(side="left", padx=(6, 0))
+        ttk.Button(row, text="Reset to Tiger's bag", command=self.reset_bag).pack(side="right")
+        ttk.Button(row, text="Save bag", command=self.save_distances).pack(side="right", padx=(0, 6))
+        self.carry_msg = ttk.Label(tab, style="Bad.TLabel", wraplength=700, justify="left")
+        self.carry_msg.pack(anchor="w", pady=(8, 0))
+        self.update_add_list()
+
+    def draw_bag(self):
+        for w in self.bag_grid.winfo_children():
+            w.destroy()
         vcmd = (self.root.register(lambda s: s == "" or (s.isdigit() and len(s) <= 3)), "%P")
+        clubs = [c for c in ALL_CLUB_TYPES if c in self.bag_clubs]
+        per_col = (len(clubs) + 1) // 2
+        for col in range(2):
+            base = col * 4
+            pad = (0 if col == 0 else 24, 6)
+            ttk.Label(self.bag_grid, text="Club", style="Hint.TLabel").grid(
+                row=0, column=base, sticky="w", padx=pad)
+            ttk.Label(self.bag_grid, text="Carry", style="Hint.TLabel").grid(
+                row=0, column=base + 1, sticky="w")
+            ttk.Label(self.bag_grid, text="Also call it", style="Hint.TLabel").grid(
+                row=0, column=base + 3, sticky="w")
         for n, club in enumerate(clubs):
-            col, row = divmod(n, per_col)
-            ttk.Label(grid, text=club_label(club)).grid(row=row, column=col * 3, sticky="w",
-                                                        padx=(0 if col == 0 else 30, 8), pady=2)
-            var = tk.StringVar(value=str(carries[club]) if club in carries else "")
-            ttk.Entry(grid, textvariable=var, width=6, validate="key",
-                      validatecommand=vcmd).grid(row=row, column=col * 3 + 1, pady=2)
-            ttk.Label(grid, text="yd", style="Hint.TLabel").grid(row=row, column=col * 3 + 2,
-                                                                 sticky="w", padx=(4, 0))
-            self.carry_vars[club] = var
-        self.carry_msg = ttk.Label(tab, style="Bad.TLabel", wraplength=590)
-        self.carry_msg.pack(anchor="w", pady=(10, 0))
-        ttk.Button(tab, text="Save distances", command=self.save_distances).pack(anchor="e")
+            col, r = divmod(n, per_col)
+            base, r = col * 4, r + 1
+            ttk.Label(self.bag_grid, text=club_label(club)).grid(
+                row=r, column=base, sticky="w", padx=(0 if col == 0 else 24, 6), pady=2)
+            if club == "Putter":
+                ttk.Label(self.bag_grid, text="").grid(row=r, column=base + 1)
+            else:
+                ttk.Entry(self.bag_grid, textvariable=self.carry_vars[club], width=5,
+                          validate="key", validatecommand=vcmd).grid(row=r, column=base + 1, pady=2)
+                ttk.Label(self.bag_grid, text="yd", style="Hint.TLabel").grid(
+                    row=r, column=base + 2, sticky="w", padx=(3, 6))
+            ttk.Entry(self.bag_grid, textvariable=self.name_vars[club], width=18).grid(
+                row=r, column=base + 3, sticky="w", pady=2)
+
+    def update_add_list(self):
+        rest = [c for c in ALL_CLUB_TYPES if c not in self.bag_clubs]
+        self._add_types = {club_label(c): c for c in rest}
+        self.add_club_box.configure(values=list(self._add_types))
+        self.add_club_var.set("")
+
+    def add_bag_club(self):
+        club = self._add_types.get(self.add_club_var.get())
+        if not club:
+            self.carry_msg.configure(text="Pick a club to add.")
+            return
+        self.bag_clubs.append(club)
+        self.draw_bag()
+        self.update_add_list()
+        self.carry_msg.configure(text=f"{club_label(club)} added. Type its carry, then Save bag.",
+                                 style="TLabel")
+
+    def reset_bag(self):
+        if not messagebox.askyesno("Reset your bag",
+                                   "Put back Tiger's standard clubs and distances, and remove your "
+                                   "own club names?"):
+            return
+        from .commands import DEFAULT_CARRY_YARDS
+        for c in ALL_CLUB_TYPES:
+            self.carry_vars[c].set(str(DEFAULT_CARRY_YARDS[c]) if c in DEFAULT_CARRY_YARDS else "")
+            self.name_vars[c].set("")
+        self.bag_clubs = [c for c in ALL_CLUB_TYPES if c in CLUB_ORDER or c == "Putter"]
+        self.draw_bag()
+        self.update_add_list()
+        self.save_distances()
 
     def save_distances(self):
-        carries = {c: int(v.get()) for c, v in self.carry_vars.items() if v.get().strip()}
+        from .commands import check_club_names
+        carries = {c: int(v.get()) for c, v in self.carry_vars.items()
+                   if c != "Putter" and v.get().strip()}
+        names = {}
+        for c, v in self.name_vars.items():
+            parts = [p.strip() for p in v.get().replace(";", ",").split(",") if p.strip()]
+            if parts:
+                names[c] = parts
         if not carries:
-            self.carry_msg.configure(text="Enter at least one distance.")
+            self.carry_msg.configure(text="Enter at least one carry distance.", style="Bad.TLabel")
             return
-        ordered = [c for c in CLUB_ORDER if c in carries]
+        problems = check_club_names(names)
+        if problems:
+            self.carry_msg.configure(text="Not saved. " + " ".join(problems[:3]), style="Bad.TLabel")
+            return
+        ordered = [c for c in ALL_CLUB_TYPES if c in carries]
         odd = [(a, b) for a, b in zip(ordered, ordered[1:]) if carries[b] > carries[a]]
         self.carry_msg.configure(
             text="" if not odd else "Saved, but check: " + "; ".join(
-                f"{club_label(b)} goes farther than {club_label(a).lower()}" for a, b in odd[:3]) + ".")
-        self.save({"carry_yards": carries}, "Distances saved")
+                f"{club_label(b)} goes farther than {club_label(a).lower()}" for a, b in odd[:3]) + ".",
+            style="Bad.TLabel")
+        self.save({"carry_yards": carries, "club_names": names}, "Bag saved")
 
     # ------------------------------------------------------------------ status tab
     def build_status_tab(self):
