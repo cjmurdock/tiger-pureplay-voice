@@ -189,6 +189,72 @@ def find_club(text, lookup=None):
     return None
 
 
+# Wedges by loft: "Tiger, give me the fifty six" / "sixty degree" / "the fifty two wedge".
+LOFTS = range(44, 65)
+LOFT_WORDS = {"degree", "degrees", "wedge"}
+# Words that may go with a bare loft number; anything else (like "from", "yards") means the
+# number is something else, e.g. a distance.
+LOFT_OK = LOFT_WORDS | {"give", "me", "the", "my", "a", "hand", "grab", "get", "i'll", "ill",
+                        "i", "hit", "use", "go", "with", "let's", "lets", "can", "could", "you",
+                        "please", "take", "switch", "to", "pass", "want", "need", "gimme",
+                        "i'd", "like", "how", "about", "try", "it's", "its", "time", "for",
+                        "that", "one", "now"}
+LOFT_NOT = {"from", "yards", "yard", "got", "have", "left", "right", "aim", "percent", "lights",
+            "light", "music", "volume", "brightness", "feet", "metres", "meters", "pin", "away"}
+
+
+def find_loft(tokens):
+    """A wedge loft (44-64) named on its own, or None. "fifty six degree", "the sixty",
+    "give me the fifty two wedge" count; "what should I hit from fifty six" doesn't."""
+    toks = set(tokens)
+    if toks & LOFT_NOT:
+        return None
+    n = find_number(tokens)
+    if n is None or n not in LOFTS:
+        return None
+    nums = set(number_phrases(n)[0].split()) | {"oh"}
+    extra = [t for t in tokens if t not in nums and t not in LOFT_OK]
+    if extra:
+        return None
+    if "for" in toks and not toks & LOFT_WORDS:
+        return None                     # "club for fifty six" is a distance
+    return n
+
+
+# A loft that isn't written in any club's Pureplay name: the usual wedge for it.
+def standard_wedge(loft):
+    if loft <= 49:
+        return "PitchingWedge"
+    if loft <= 53:
+        return "GapWedge"
+    if loft <= 57:
+        return "SandWedge"
+    return "LobWedge"
+
+
+def loft_in_name(name):
+    """The wedge loft written in a Pureplay club name ("56°", "SW 56", "Vokey 58.08"), or None."""
+    import re
+    for m in re.findall(r"(?<!\d)(\d{2})(?!\d)", name or ""):
+        if int(m) in LOFTS:
+            return int(m)
+    return None
+
+
+def loft_spoken(loft):
+    return f"{spoken_number(loft)} degree"
+
+
+def loft_examples():
+    ex = []
+    for n in LOFTS:
+        w = number_phrases(n)[0]
+        ex += [f"{w} degree", f"the {w}", f"give me the {w}", f"give me the {w} degree",
+               f"the {w} wedge", f"hand me the {w}", f"i'll hit the {w}", f"my {w}",
+               f"{w} degree wedge", f"grab the {w}"]
+    return ex
+
+
 def check_club_names(club_names):
     """Problems with the names someone gave their clubs, as sentences ([] if none)."""
     problems = []
@@ -577,6 +643,7 @@ class Vocabulary:
         for word in v.voices:
             for p in VOICE_NAME_PREFIXES:
                 ex.append(f"{p} {word}".strip())
+        ex += loft_examples()
         clubs = list(v.clubs)
         for p in PREFIXES:
             for c in clubs:
@@ -733,6 +800,11 @@ def interpret(tokens, voices=None, playlists=None, clubs=None):
         if n is None or not 1 <= n <= 45:
             n = 1 if toks & LITTLE else 5 if toks & LOTS else 2
         return C("aim_nudge", sign * n)
+
+    # a wedge by its loft ("the fifty six")
+    loft = find_loft(tokens)
+    if loft is not None:
+        return C("club_loft", loft)
 
     # club for a distance
     n = find_number(tokens)

@@ -149,8 +149,9 @@ def story():
         "suggestion is on in Pureplay, Tiger uses Pureplay's suggested club from the player's own bag "
         "instead; these carries are used when suggestion is off, or for \u201cwhat should I hit from "
         "one fifty\u201d when that isn't your distance. <b>Also call it</b> takes your own names, "
-        "separated by commas (\u201c56 degree\u201d for a sand wedge, \u201crescue\u201d for a "
-        "hybrid). <b>Add a club</b> adds one that isn't listed; <b>Reset to Tiger's bag</b> puts "
+        "separated by commas (\u201crescue\u201d for a hybrid). Wedges work by loft with no setup "
+        "(\u201cTiger, the fifty six\u201d): Tiger finds the loft in your Pureplay club names, so "
+        "put it in each wedge's name in Pureplay (for example 56\u00b0). <b>Add a club</b> adds one that isn't listed; <b>Reset to Tiger's bag</b> puts "
         "back the standard set. Updates never change your bag.",
         "<b>Players</b>: how Tiger says each player's name. Pureplay names like \u201ccjmurdock\u201d can "
         "be said as a real name (\u201cCameron, you're up\u201d). Players appear once Tiger has seen "

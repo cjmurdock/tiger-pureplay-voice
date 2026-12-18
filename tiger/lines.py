@@ -10,7 +10,7 @@ will be fetched online (and saved) instead of coming from the library.
 """
 import re
 
-from .commands import CLUB_WORDS, club_spoken, spoken_number
+from .commands import CLUB_WORDS, club_spoken, spoken_number, LOFTS, loft_spoken
 
 _SPLIT = re.compile(r"(?<=[.!?])\s+")
 
@@ -92,6 +92,9 @@ def repertoire(cfg, player_names=(), voice_names=(), max_distance=600, playlist_
     for c in clubs:
         add(c)
         add(f"No {c} in the bag.")
+    for loft in LOFTS:
+        add(loft_spoken(loft).capitalize() + ".")
+        add(f"No {loft_spoken(loft)} in the bag.")
     for name in (cfg.get("hotkeys") or {}):
         add(name.replace("_", " "))
     for name in player_names:

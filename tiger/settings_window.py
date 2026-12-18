@@ -1088,10 +1088,12 @@ class SettingsWindow:
         ttk.Label(tab, text="Your clubs. Carry is in yards: Tiger uses it for \"what should I hit "
                             "from one fifty\" and when Pureplay's club suggestion is off (with it on, "
                             "Pureplay picks from your Pureplay bag). Leave a carry blank for a club "
-                            "you don't carry.\n\"Also call it\" adds your own names, separated by "
-                            "commas, e.g. 56 degree, fifty six for a sand wedge, or rescue for a "
-                            "hybrid. Then \"Tiger, give me the 56 degree\" works. These are your "
-                            "settings: Tiger updates never change them.",
+                            "you don't carry.\nWedges by loft (\"Tiger, the 56\", \"sixty degree\") "
+                            "work without setup: Tiger finds the loft in your Pureplay club names "
+                            "(like 56°), or uses the usual wedge for it. \"Also call it\" adds your "
+                            "own names, separated by commas, e.g. rescue for a hybrid, or 60 degree "
+                            "on a sand wedge you call your 60. These are your settings: Tiger "
+                            "updates never change them.",
                   style="Hint.TLabel", wraplength=700, justify="left").pack(anchor="w")
         self.bag_grid = ttk.Frame(tab)
         self.bag_grid.pack(fill="x", pady=(10, 0))

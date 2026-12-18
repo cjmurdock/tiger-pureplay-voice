@@ -99,6 +99,13 @@ Say **"Tiger, open settings"**, or double-click **Tiger Settings.bat** (or run
   It must be one word, not a word Tiger's commands use, and known to the speech model (checked);
   common or golf words ("hey", "caddie") get a warning because they come up in normal talk. A
   running Tiger is restarted so the new word works straight away (`wake_word` in config.json).
+- **Wedges by loft:** "Tiger, give me the fifty six", "the sixty", "fifty two degree", "the
+  fifty four wedge" (any loft 44–64). Tiger picks the club whose Pureplay name has that loft in
+  it ("56°", "SW 56", "Vokey 58.08"), so two sand wedges (a 54 and a 58) are told apart. If no
+  name has it, it uses a club you named with that loft on the Bag tab, then the usual wedge
+  (44–49 pitching, 50–53 gap, 54–57 sand, 58–64 lob) if your bag has just one of those. Tiger
+  answers "Fifty six degree." "What am I hitting" says the loft too. Tip: put the loft in each
+  wedge's name in Pureplay's bag.
 - **Bag:** your clubs. **Carry** (yards, `carry_yards`) is used when Pureplay's club suggestion is
   off or you ask about a distance other than the one you have; blank means you don't carry that
   club. **Also call it** (`club_names`) adds your own names, separated by commas: "56 degree,

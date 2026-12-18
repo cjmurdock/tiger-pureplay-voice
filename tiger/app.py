@@ -11,6 +11,7 @@ import time
 from . import config_store, keys
 from .config_store import ConfigError
 from .commands import Vocabulary, MAX_COMMAND_WORDS, club_spoken, pick_club_for, number_phrases, spoken_number
+from .commands import loft_in_name, loft_spoken, standard_wedge
 from .pureplay_api import PurePlayClient, ApiError
 from . import music
 from .spotify_web import SpotifyWeb, SpotifyError, speakable
@@ -388,6 +389,38 @@ class Tiger:
             self.need_control()
         await self.set_club_type(club_type)
 
+    def find_loft_club(self, bag, loft):
+        """The club in a Pureplay bag that is this wedge loft, and how Tiger found it.
+        1. a club whose Pureplay name has the loft in it ("56°", "SW 56");
+        2. a club type the person named with this loft on the Bag tab ("fifty six degree");
+        3. the usual wedge for the loft (54-57 = sand wedge...), if the bag has just one."""
+        for b in bag:
+            if loft_in_name(b.get("name")) == loft:
+                return b
+        spoken = number_phrases(loft)[0]
+        ctype = self.vocab.clubs.get(f"{spoken} degree") or self.vocab.clubs.get(spoken)
+        if ctype:
+            match = [b for b in bag if b.get("type") == ctype]
+            if match:
+                return match[0]
+        std = [b for b in bag if b.get("type") == standard_wedge(loft)]
+        if len(std) == 1 and loft_in_name(std[0].get("name")) is None:
+            return std[0]
+        return None
+
+    async def do_club_loft(self, loft):
+        self.need_control()
+        snap, player = await self.active_player()
+        if not player:
+            raise ApiError("not_ready", blockers=["not_your_turn"])
+        entry = self.find_loft_club(player.get("bag") or [], loft)
+        if entry is None:
+            self.speaker.say(f"No {loft_spoken(loft)} in the bag.")
+            return
+        if player.get("clubId") != entry["clubId"]:
+            await self.api.command("club.set", clubId=entry["clubId"])
+        self.speaker.say(loft_spoken(loft).capitalize() + ".")
+
     async def do_club_step(self, direction):
         self.need_control()
         res = await self.api.command("club.next" if direction == "next" else "club.prev")
@@ -502,7 +535,12 @@ class Tiger:
 
     async def do_say_club(self, _):
         snap, player = await self.active_player()
-        self.speaker.say(club_spoken(player.get("club")) if player else "No club yet.")
+        if not player:
+            self.speaker.say("No club yet.")
+            return
+        held = next((b for b in player.get("bag") or [] if b.get("clubId") == player.get("clubId")), {})
+        loft = loft_in_name(held.get("name"))
+        self.speaker.say(loft_spoken(loft).capitalize() + "." if loft else club_spoken(player.get("club")))
 
     async def do_lights(self, level):
         ha = self.cfg.get("home_assistant", {})
