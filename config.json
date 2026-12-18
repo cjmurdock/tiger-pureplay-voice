@@ -73,6 +73,9 @@
   },
   "club_names": {},
   "player_bags": {},
+  "bag_offer": true,
+  "bag_offer_declined": [],
+  "settings_on_start": true,
   "player_names": {},
   "azure": {
     "key": "",

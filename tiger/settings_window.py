@@ -1311,6 +1311,18 @@ class SettingsWindow:
         self.start_btn = ttk.Button(info, text="Start Tiger", command=self.start_tiger)
         self.start_btn.grid(row=0, column=2, sticky="e")
 
+        opts = ttk.Frame(tab)
+        opts.pack(fill="x", pady=(10, 0))
+        self.opt_settings_start = tk.BooleanVar(value=bool(self.cfg.get("settings_on_start", True)))
+        self.opt_bag_offer = tk.BooleanVar(value=bool(self.cfg.get("bag_offer", True)))
+        ttk.Checkbutton(opts, text="Open Tiger Settings whenever Tiger starts",
+                        variable=self.opt_settings_start,
+                        command=lambda: self.save({"settings_on_start": bool(self.opt_settings_start.get())},
+                                                  "Saved")).pack(anchor="w")
+        ttk.Checkbutton(opts, text="Offer to save a new player's bag the first time they're up",
+                        variable=self.opt_bag_offer,
+                        command=lambda: self.save({"bag_offer": bool(self.opt_bag_offer.get())},
+                                                  "Saved")).pack(anchor="w")
         ttk.Separator(tab).pack(fill="x", pady=16)
         ttk.Label(tab, text="Re-pair with Pureplay", style="Big.TLabel").pack(anchor="w")
         ttk.Label(tab, text="Use this if Pureplay shows a \"Read only\" tag next to Tiger, or Tiger "
@@ -1659,6 +1671,14 @@ class SettingsWindow:
 
 
 def main(base_dir):
+    try:
+        from . import keys
+        hwnd = keys.find_exact_window("Tiger Settings")
+        if hwnd:                                    # already open: just show it
+            keys.bring_to_front(hwnd)
+            return
+    except Exception:
+        pass
     try:
         if sys.platform == "win32":
             import ctypes

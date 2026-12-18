@@ -570,6 +570,34 @@ VOICE_NAME_PREFIXES = ["", "switch to", "switch voice to", "switch the voice to"
                        "be", "switch to the voice", "i want", "give me"]
 
 
+# Answers to a question Tiger asked ("Want me to save your bag?").
+YES_WORDS = {"yes", "yeah", "yep", "sure", "please", "okay", "ok", "save", "yup", "absolutely"}
+NO_WORDS = {"no", "nope", "don't", "dont", "not", "nah"}
+ANSWER_EXAMPLES = ["yes", "no", "yes please", "no thanks", "yeah", "nope", "sure", "save it",
+                   "yes save it", "no don't", "please do", "no thank you", "okay", "not now"]
+
+
+def answer_in(tokens):
+    """True for yes, False for no, None if the words aren't a short yes or no."""
+    toks = [t for t in tokens if t not in ("thanks", "thank", "you", "it", "do", "now", "my",
+                                          "bag", "the", "save", "please")] or tokens
+    if len(tokens) > 5:
+        return None
+    t = set(toks)
+    if t & NO_WORDS:
+        return False
+    if t & YES_WORDS or set(tokens) & {"save", "please"}:
+        return True
+    return None
+
+
+def plain_answer(tokens):
+    """A yes/no said on its own (no wake word needed while Tiger waits for an answer)."""
+    extra = set(tokens) - YES_WORDS - NO_WORDS - {"thanks", "thank", "you", "it", "do", "save",
+                                                  "now", "my", "bag"}
+    return None if extra or not tokens else answer_in(tokens)
+
+
 def reserved_words():
     """Words Tiger's commands use, so they can't be voice names or the wake word."""
     return set(FILLERS) | set(CLUB_LOOKUP) | NUMBER_WORDS | LITTLE | LOTS | \
@@ -578,7 +606,8 @@ def reserved_words():
         {"settings", "setting", "commands", "command", "projector", "voice", "voices", "louder", "quieter", "faster", "slower"} | \
         LED_WORDS | {w for c in COLOURS for w in c.split()} | \
         {"percent", "brightness", "brighter", "dimmer"} | MUSIC_WORDS | \
-        {"play", "pause", "unpause", "resume", "shuffle", "playing", "louder", "quieter"}
+        {"play", "pause", "unpause", "resume", "shuffle", "playing", "louder", "quieter"} | \
+        YES_WORDS | NO_WORDS
 
 
 # Everyday words that would wake Tiger by accident if used as the wake word.
@@ -660,6 +689,7 @@ class Vocabulary:
             for p in VOICE_NAME_PREFIXES:
                 ex.append(f"{p} {word}".strip())
         ex += loft_examples()
+        ex += ANSWER_EXAMPLES
         clubs = list(v.clubs)
         for p in PREFIXES:
             for c in clubs:
@@ -745,6 +775,11 @@ def interpret(tokens, voices=None, playlists=None, clubs=None):
     text = " ".join(tokens)
     toks = set(tokens)
     C = lambda a, arg=None: Command(a, arg, text)
+
+    # An answer to a question Tiger asked ("Tiger, yes")
+    if len(tokens) <= 4 and answer_in(tokens) is not None and \
+            not toks - YES_WORDS - NO_WORDS - {"thanks", "thank", "you", "it", "do", "save", "now"}:
+        return C("answer", answer_in(tokens))
 
     # The Tiger Settings window
     if toks & {"settings", "setting"}:

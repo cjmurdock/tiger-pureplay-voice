@@ -12,6 +12,7 @@ from . import config_store, keys
 from .config_store import ConfigError
 from .commands import Vocabulary, MAX_COMMAND_WORDS, club_spoken, pick_club_for, number_phrases, spoken_number
 from .commands import loft_in_name, loft_spoken, standard_wedge, NAMED, named_club
+from .commands import plain_answer, club_name_words, CLUB_LOOKUP, DEFAULT_CARRY_YARDS, check_club_names
 from .pureplay_api import PurePlayClient, ApiError
 from . import music
 from .spotify_web import SpotifyWeb, SpotifyError, speakable
@@ -63,6 +64,8 @@ class Tiger:
         self.ducker = None                  # music.Ducker, set in main()
         self._followup = None               # (unfinished wake-word sentence, deadline)
         self._loft_player = None            # player whose bag a loft is being looked up in
+        self._question = None               # (kind, data, deadline): a yes/no Tiger asked
+        self._bag_asked = set()             # players asked about saving their bag this session
         self._playlists_checked = 0
         self._spotify_token_mtime = None
         self.vocab = Vocabulary.build(cfg.get("wake_word", "tiger"),
@@ -103,6 +106,9 @@ class Tiger:
         self.queue = asyncio.Queue()
         self._api_task = asyncio.create_task(self.api.run_forever())
         asyncio.create_task(self.housekeeping())
+        if self.cfg.get("settings_on_start", True) and not self.dry_run and \
+                not keys.find_exact_window("Tiger Settings"):
+            self.open_settings_window()               # Tiger Settings opens with Tiger
         while True:
             text, conf = await self.queue.get()
             await self.handle_text(text, conf)
@@ -221,6 +227,13 @@ class Tiger:
 
     # ---------- recognised speech ----------
     async def handle_text(self, text, conf):
+        # A plain "yes" / "no" answers a question Tiger just asked (no wake word needed).
+        q = self._question
+        if q and time.monotonic() < q[2] and self.vocab.wake_word not in text.split():
+            ans = plain_answer(text.split())
+            if ans is not None and conf >= self.cfg.get("min_confidence", 0.85):
+                heard_log.info("heard %r (%.2f): answer %s", text, conf, "yes" if ans else "no")
+                return await self.do_answer(ans)
         cmd = self.vocab.parse(text)
         # tiger_log.txt keeps only sentences that contain the wake word, not room conversation.
         woke = self.vocab.wake_word in text.split()
@@ -955,22 +968,28 @@ class Tiger:
             self.speaker.say("Louder." if direction > 0 else "Quieter.")
 
     # ---------- the Tiger Settings window ----------
+    def open_settings_window(self):
+        """Start the Tiger Settings window (no console). Returns False if it couldn't."""
+        python = sys.executable
+        pythonw = os.path.join(os.path.dirname(python), "pythonw.exe")
+        if sys.platform == "win32" and os.path.exists(pythonw):
+            python = pythonw                         # no console window
+        try:
+            subprocess.Popen([python, os.path.join(self.base_dir, "tiger.py"), "--settings"],
+                             cwd=self.base_dir,
+                             creationflags=0x00000008 if sys.platform == "win32" else 0)  # DETACHED
+            return True
+        except OSError as e:
+            self.status(f"Couldn't open Tiger Settings: {e}")
+            return False
+
     async def do_settings_open(self, _):
         hwnd = keys.find_exact_window("Tiger Settings")
         if hwnd:
             keys.bring_to_front(hwnd)
             self.speaker.say("Here are the settings.")
             return
-        python = sys.executable
-        pythonw = os.path.join(os.path.dirname(python), "pythonw.exe")
-        if sys.platform == "win32" and os.path.exists(pythonw):
-            python = pythonw                     # no console window
-        try:
-            subprocess.Popen([python, os.path.join(self.base_dir, "tiger.py"), "--settings"],
-                             cwd=self.base_dir,
-                             creationflags=0x00000008 if sys.platform == "win32" else 0)  # DETACHED
-        except OSError as e:
-            self.status(f"Couldn't open Tiger Settings: {e}")
+        if not self.open_settings_window():
             self.speaker.say("I couldn't open the settings.")
             return
         self.speaker.say("Opening settings.")
@@ -1097,6 +1116,72 @@ class Tiger:
         elif name == "context.invalidated":
             self.announced_shots.clear()
 
+    # ---------- new players: offer to save their bag ----------
+    def has_own_bag(self, name):
+        return any(k.strip().lower() == name.strip().lower()
+                   for k in (self.cfg.get("player_bags") or {}))
+
+    def maybe_offer_bag(self, player):
+        """First time a player on this PC is up: ask whether to save their bag in Tiger."""
+        name = ((player or {}).get("name") or "").strip()
+        if not name or not self.cfg.get("bag_offer", True) or not player.get("bag"):
+            return                                   # bag is None for players on other sims
+        low = name.lower()
+        declined = {n.strip().lower() for n in self.cfg.get("bag_offer_declined") or []}
+        if low in self._bag_asked or low in declined or self.has_own_bag(name):
+            return
+        self._bag_asked.add(low)
+        self._question = ("save_bag", dict(player), time.monotonic() + 20)
+        if self.ducker is not None:
+            self.ducker.hold("listening", 20)
+        self.speaker.say(f"{self.spoken_name(player)}, I haven't seen you before. "
+                         "Want me to save your bag? Say yes or no.")
+
+    def bag_from_pureplay(self, player):
+        """A Tiger bag for this player from their Pureplay bag: their clubs with the default
+        bag's carries, and their Pureplay club names as their own names where those are
+        sayable and new (lofts like "56°" already work without a name)."""
+        default = self.cfg.get("carry_yards") or {}
+        carries, names = {}, {}
+        for b in player.get("bag") or []:
+            ctype = b.get("type")
+            if not ctype or ctype == "Putter":
+                continue
+            yards = default.get(ctype, DEFAULT_CARRY_YARDS.get(ctype))
+            if yards is not None:
+                carries[ctype] = yards
+            name = (b.get("name") or "").strip()
+            spoken = club_name_words(name)
+            if spoken and spoken not in CLUB_LOOKUP and loft_in_name(name) is None:
+                trial = dict(names)
+                trial.setdefault(ctype, []).append(name)
+                if not check_club_names(trial):
+                    names = trial
+        return {"carry_yards": carries, "club_names": names}
+
+    async def do_answer(self, yes):
+        q, self._question = self._question, None
+        if self.ducker is not None:
+            self.ducker.release("listening", after=0.6)
+        if not q or time.monotonic() > q[2]:
+            return                                   # nothing was asked: ignore
+        kind, player, _ = q
+        if kind == "save_bag":
+            name = player.get("name") or ""
+            spoken = self.spoken_name(player)
+            if yes:
+                bags = dict(self.cfg.get("player_bags") or {})
+                bags[name] = self.bag_from_pureplay(player)
+                if self.save({"player_bags": bags}):
+                    self.speaker.say(f"Saved. {spoken} has their own bag now. "
+                                     "Check the distances in Tiger Settings, Bag.")
+            else:
+                declined = list(self.cfg.get("bag_offer_declined") or [])
+                if name not in declined:
+                    declined.append(name)
+                if self.save({"bag_offer_declined": declined}):
+                    self.speaker.say(f"Okay, {spoken} will use the default bag.")
+
     async def announce_turn(self):
         ann = self.cfg.get("announce", {})
         try:
@@ -1117,6 +1202,7 @@ class Tiger:
                 parts.append(f"{spoken_number(d)} to the pin.")
         if parts:
             self.speaker.say(" ".join(parts))
+        self.maybe_offer_bag(player)
 
 
 # ---------------------------------------------------------------------------

@@ -110,7 +110,15 @@ Say **"Tiger, open settings"**, or double-click **Tiger Settings.bat** (or run
   bag, or a player (by Pureplay name: names with a "say it as" name, a bag of their own, or seen
   this session). Saving a player's bag gives them their own; **Use the default bag** removes it.
   When a player is up, Tiger uses their own bag (carries and own names), else the default. So
-  "rescue" can be one player's 4 hybrid and another's 3 hybrid. **Carry** (yards, `carry_yards`) is used when Pureplay's club suggestion is
+  "rescue" can be one player's 4 hybrid and another's 3 hybrid.
+- **New players:** the first time a player on this PC is up and has no bag in Tiger, Tiger asks
+  "<name>, I haven't seen you before. Want me to save your bag? Say yes or no." For about 20
+  seconds a plain "yes" or "no" answers (no wake word needed; "Tiger, yes" works too). Yes saves
+  their bag from Pureplay: their clubs with the default bag's carries, and Pureplay club names
+  you can say (like "Big Dog") as their own names. No is remembered (`bag_offer_declined`).
+  Players on other sims aren't asked. Turn it off on the Status tab (`bag_offer`).
+- **Tiger Settings opens with Tiger** (Status tab: "Open Tiger Settings whenever Tiger starts",
+  `settings_on_start`, on by default). Only one Tiger Settings window ever opens. **Carry** (yards, `carry_yards`) is used when Pureplay's club suggestion is
   off or you ask about a distance other than the one you have; blank means you don't carry that
   club. **Also call it** (`club_names`) adds your own names, separated by commas: "56 degree,
   fifty six" on the sand wedge makes "Tiger, give me the 56 degree" work; "rescue" on a hybrid,
@@ -208,6 +216,8 @@ said "nineties". The sign-in is saved in `spotify_token.json` (kept by updates, 
   have) uses Pureplay's suggestion from the player's own bag. These numbers are used for other
   distances and when suggestion is off. Club names are
   `Driver`, `Wood3`, `Hybrid4`, `Iron7`, `PitchingWedge`, `GapWedge`, `SandWedge`, `LobWedge`.
+- **`settings_on_start`** (true), **`bag_offer`** (true), **`bag_offer_declined`** (players who
+  said no; never changed by updates).
 - **`player_bags`**: per-player bags, e.g. `{"@Chase M": {"carry_yards": {...}, "club_names":
   {...}}}` (set on the Bag tab; never changed by updates).
 - **`club_names`**: your own names for clubs, e.g. `{"SandWedge": ["56 degree", "fifty six"]}`
