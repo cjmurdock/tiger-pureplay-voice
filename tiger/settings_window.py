@@ -107,6 +107,14 @@ class SettingsWindow:
     def show_config_error(self):
         if self.cfg_error:
             self.banner.configure(text=f"{self.cfg_error}  Settings can't be saved until it's fixed.")
+            return
+        other = config_store.tiger_running_elsewhere(self.base_dir)
+        if other is not None:
+            where = other or "another folder"
+            self.banner.configure(text=f"The Tiger that's running is the copy in {where}, but this "
+                                       f"Tiger Settings is for {self.base_dir}. Changes and updates "
+                                       f"here won't reach it: open Tiger Settings from {where} "
+                                       "(or say \"Tiger, open settings\").")
         else:
             self.banner.configure(text="")
 
@@ -1305,6 +1313,15 @@ class SettingsWindow:
         if sys.platform != "win32" or not os.path.exists(bat):
             messagebox.showinfo("Tiger Settings", "Start Tiger with run_tiger.bat.")
             return
+        if not config_store.has_speech_model(self.base_dir, self.cfg):
+            messagebox.showinfo("Tiger Settings", f"This copy of Tiger ({self.base_dir}) has no "
+                                "speech model yet. Run setup.bat in this folder first.")
+            return
+        other = config_store.tiger_running_elsewhere(self.base_dir)
+        if other is not None:
+            messagebox.showinfo("Tiger Settings", f"Tiger is already running from "
+                                f"{other or 'another folder'}.")
+            return
         self._launch_tiger()
         self.saved_label.configure(text="Starting Tiger...")
 
@@ -1426,9 +1443,21 @@ class SettingsWindow:
         base, latest = self.base_dir, self.latest
         say = lambda text: self._ui.put(lambda: self.update_log.configure(text=text))
 
+        other = config_store.tiger_running_elsewhere(base)
+        if other is not None and not messagebox.askyesno(
+                "Update this copy?",
+                f"The Tiger you're using runs from {other or 'another folder'}, not from this "
+                f"folder ({base}).\n\nUpdate this copy anyway? The Tiger that's running won't be "
+                f"closed or updated. To update it, open Tiger Settings from "
+                f"{other or 'its folder'} instead."):
+            self.updating = False
+            self.update_btn.state(["!disabled"])
+            self.check_btn.state(["!disabled"])
+            return
+
         def work():
             from .updater import download_and_install
-            was_running = tiger_is_running(base)
+            was_running = other is None and tiger_is_running(base)
             if was_running:
                 say("Closing Tiger...")
                 config_store.send_request(base, "quit")
@@ -1442,9 +1471,11 @@ class SettingsWindow:
                 time.sleep(0.5)
             say("Downloading and installing the update...")
             summary = download_and_install(base, latest)
-            if was_running:
+            if was_running and config_store.has_speech_model(base, self.cfg):
                 say("Starting Tiger again...")
                 self._launch_tiger()
+            elif was_running:
+                was_running = "no_model"
             summary["was_running"] = was_running
             return summary
 
@@ -1464,7 +1495,10 @@ class SettingsWindow:
             lines.append("New settings added with their defaults: " + ", ".join(result["new_settings"]) + ".")
         if result.get("packages") and not result.get("packages_ok"):
             lines.append("Some Python packages couldn't be installed. Run setup.bat once.")
-        if result["was_running"]:
+        if result["was_running"] == "no_model":
+            lines.append("Tiger wasn't started again: this copy has no speech model. "
+                         "Run setup.bat here first.")
+        elif result["was_running"]:
             lines.append("Tiger has been started again.")
         lines.append("Restart Tiger Settings to use the new version of this window.")
         self.update_log.configure(text="\n".join(lines), style="Good.TLabel")
@@ -1511,6 +1545,9 @@ class SettingsWindow:
             now = time.monotonic()
             if now - getattr(self, "_last_slow", 0) > 1.5:
                 self._last_slow = now
+                if now - getattr(self, "_last_where", 0) > 5:
+                    self._last_where = now          # is the running Tiger this copy?
+                    self.show_config_error()
                 mtime = config_store.config_mtime(self.base_dir)
                 if mtime != self._cfg_mtime:
                     self.load_config()

@@ -130,12 +130,63 @@ def update_config(base_dir, changes):
 
 
 # ---------- status.json (written by Tiger, read by the Settings window) ----------
+def _running_file():
+    """Where the running Tiger says which folder it's in (shared by every copy on this PC)."""
+    root = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(root, "TigerVoice", "running.json")
+
+
+def same_folder(a, b):
+    return bool(a and b) and os.path.normcase(os.path.realpath(a)) == \
+        os.path.normcase(os.path.realpath(b))
+
+
 def write_status(base_dir, status):
     status = dict(status, updated=time.time(), pid=os.getpid())
     try:
         _write_atomic(os.path.join(base_dir, STATUS), json.dumps(status, indent=2))
     except OSError:
         pass
+    try:
+        path = _running_file()
+        if status.get("running"):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            _write_atomic(path, json.dumps({"base_dir": os.path.abspath(base_dir),
+                                            "pid": status["pid"], "updated": status["updated"]}))
+        elif same_folder((_read_json(path) or {}).get("base_dir"), base_dir):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def _read_json(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def tiger_running_elsewhere(base_dir):
+    """If the Tiger that's running is a different copy from this folder, its folder ("" if it
+    can't tell which, e.g. an older Tiger). None if no Tiger runs, or it's this one."""
+    if not tiger_is_running(base_dir):
+        return None
+    st = read_status(base_dir)
+    here = bool(st and st.get("running") and time.time() - st.get("updated", 0) < 8)
+    info = _read_json(_running_file()) or {}
+    fresh = time.time() - info.get("updated", 0) < 8
+    if fresh and info.get("base_dir"):
+        return None if same_folder(info["base_dir"], base_dir) else info["base_dir"]
+    return None if here else ""
+
+
+def has_speech_model(base_dir, cfg=None):
+    """True if this copy has the speech model Tiger needs (setup.bat downloads it)."""
+    model = (cfg or {}).get("vosk_model") or os.path.join("models", "vosk-model-small-en-us-0.15")
+    if not os.path.isabs(model):
+        model = os.path.join(base_dir, model)
+    return os.path.isdir(model)
 
 
 def read_status(base_dir):

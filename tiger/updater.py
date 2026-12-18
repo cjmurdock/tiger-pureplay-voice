@@ -321,7 +321,15 @@ def run(base_dir, zip_path=None, assume_yes=False):
     elif not zip_path:
         print("Couldn't check GitHub for the latest version; downloading it anyway.")
 
-    was_running = tiger_running(base_dir)
+    other = config_store.tiger_running_elsewhere(base_dir)
+    if other is not None:
+        print(f"\nThe Tiger that's running is the copy in {other or 'another folder'}, not this one "
+              f"({base_dir}).")
+        print("This will update this copy only; the running Tiger won't be closed or updated.")
+        if not (assume_yes or _ask("Update this copy anyway? [y/N] ", default=False)):
+            print("Nothing was changed.")
+            return 1
+    was_running = other is None and tiger_running(base_dir)
     if was_running:
         print("\nTiger is running, so it needs to close for the update.")
         if assume_yes or _ask("Close Tiger now? It will be started again afterwards. [Y/n] "):
@@ -379,7 +387,9 @@ def run(base_dir, zip_path=None, assume_yes=False):
                "that didn't work. Run setup.bat to install them."))
 
     print("\nUpdate finished.")
-    if was_running and (assume_yes or _ask("Start Tiger again now? [Y/n] ")):
+    if was_running and not config_store.has_speech_model(base_dir):
+        print("Tiger wasn't started again: this copy has no speech model. Run setup.bat first.")
+    elif was_running and (assume_yes or _ask("Start Tiger again now? [Y/n] ")):
         bat = os.path.join(base_dir, "run_tiger.bat")
         if sys.platform == "win32" and os.path.exists(bat):
             from .config_store import launch_tiger
