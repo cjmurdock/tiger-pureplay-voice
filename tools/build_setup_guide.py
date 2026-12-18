@@ -145,7 +145,8 @@ def story():
         "before acting. Move that slider toward Strict if Tiger acts on things you didn't say, or toward "
         "Relaxed if it ignores you. You can also change the <b>wake word</b> from \u201cTiger\u201d to "
         "another word here (one you won't say by accident, like jarvis); Tiger restarts to use it.",
-        "<b>Bag</b>: your clubs, a backup carry for each, and your own names for them. When club "
+        "<b>Bag</b>: your clubs, a backup carry for each, and your own names for them. Pick a "
+        "player under <b>Bag for</b> to give them a bag of their own; everyone else uses the default. When club "
         "suggestion is on in Pureplay, Tiger uses Pureplay's suggested club from the player's own bag "
         "instead; these carries are used when suggestion is off, or for \u201cwhat should I hit from "
         "one fifty\u201d when that isn't your distance. <b>Also call it</b> takes your own names, "

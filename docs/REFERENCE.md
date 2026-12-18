@@ -106,7 +106,11 @@ Say **"Tiger, open settings"**, or double-click **Tiger Settings.bat** (or run
   (44–49 pitching, 50–53 gap, 54–57 sand, 58–64 lob) if your bag has just one of those. Tiger
   answers "Fifty six degree." "What am I hitting" says the loft too. Tip: put the loft in each
   wedge's name in Pureplay's bag.
-- **Bag:** your clubs. **Carry** (yards, `carry_yards`) is used when Pureplay's club suggestion is
+- **Bag:** your clubs. **Bag for** at the top picks whose bag you're editing: the default
+  bag, or a player (by Pureplay name: names with a "say it as" name, a bag of their own, or seen
+  this session). Saving a player's bag gives them their own; **Use the default bag** removes it.
+  When a player is up, Tiger uses their own bag (carries and own names), else the default. So
+  "rescue" can be one player's 4 hybrid and another's 3 hybrid. **Carry** (yards, `carry_yards`) is used when Pureplay's club suggestion is
   off or you ask about a distance other than the one you have; blank means you don't carry that
   club. **Also call it** (`club_names`) adds your own names, separated by commas: "56 degree,
   fifty six" on the sand wedge makes "Tiger, give me the 56 degree" work; "rescue" on a hybrid,
@@ -204,6 +208,8 @@ said "nineties". The sign-in is saved in `spotify_token.json` (kept by updates, 
   have) uses Pureplay's suggestion from the player's own bag. These numbers are used for other
   distances and when suggestion is off. Club names are
   `Driver`, `Wood3`, `Hybrid4`, `Iron7`, `PitchingWedge`, `GapWedge`, `SandWedge`, `LobWedge`.
+- **`player_bags`**: per-player bags, e.g. `{"@Chase M": {"carry_yards": {...}, "club_names":
+  {...}}}` (set on the Bag tab; never changed by updates).
 - **`club_names`**: your own names for clubs, e.g. `{"SandWedge": ["56 degree", "fifty six"]}`
   (set on the Bag tab). Updates never add to or change `carry_yards` or `club_names`.
   The numbers in it are placeholders, so replace them with yours.

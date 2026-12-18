@@ -149,15 +149,29 @@ def club_name_words(name):
     return " ".join(playlist_words(text))
 
 
-def club_lookup(club_names=None):
-    """{spoken phrase: club type}: Tiger's own names plus the person's (Tiger Settings > Bag)."""
+NAMED = "name:"     # a club_set argument that is someone's own club name, resolved per player
+
+
+def club_lookup(club_names=None, more_names=()):
+    """{spoken phrase: club}: Tiger's own names (-> club type) plus people's own names from
+    Tiger Settings > Bag (-> "name:<phrase>"). Own names are resolved against the bag of the
+    player who's up (see Tiger.resolve_club_name), since each player can have their own."""
     lookup = dict(CLUB_LOOKUP)
-    for ctype, names in (club_names or {}).items():
-        for name in names or []:
-            spoken = club_name_words(name)
-            if spoken and spoken not in lookup:
-                lookup[spoken] = ctype
+    for names_by_type in [club_names or {}] + list(more_names or []):
+        for names in (names_by_type or {}).values():
+            for name in names or []:
+                spoken = club_name_words(name)
+                if spoken and spoken not in lookup:
+                    lookup[spoken] = NAMED + spoken
     return lookup
+
+
+def named_club(club_names, spoken):
+    """The club type that a bag's own names give this spoken phrase, or None."""
+    for ctype, names in (club_names or {}).items():
+        if any(club_name_words(n) == spoken for n in names or []):
+            return ctype
+    return None
 
 
 def _number_only(phrase):
@@ -631,9 +645,11 @@ class Vocabulary:
     clubs: dict = field(default_factory=dict)      # spoken club name -> club type
 
     @classmethod
-    def build(cls, wake_word="tiger", voice_names=(), playlist_names=(), club_names=None):
+    def build(cls, wake_word="tiger", voice_names=(), playlist_names=(), club_names=None,
+              player_bags=None):
+        more = [(b or {}).get("club_names") for b in (player_bags or {}).values()]
         v = cls(wake_word=wake_word.lower().strip(), voices=voice_words(voice_names),
-                playlists=playlist_lookup(playlist_names), clubs=club_lookup(club_names))
+                playlists=playlist_lookup(playlist_names), clubs=club_lookup(club_names, more))
         ex = v.examples
         ex += music_examples(v.playlists)
         ex += VOICE_EXAMPLES

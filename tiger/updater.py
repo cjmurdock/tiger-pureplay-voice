@@ -32,7 +32,7 @@ KEEP = {"config.json", "token.json", "status.json", "tiger_request.json", "confi
 KEEP_DIRS = {"models", "backups", "voices", ".git"}
 # Settings where a missing entry is a choice (e.g. a club taken out of the bag), so new
 # defaults are never added inside them.
-NO_MERGE = {"carry_yards", "club_names"}   # the person's own bag: never re-add defaults
+NO_MERGE = {"carry_yards", "club_names", "player_bags"}   # the person's own bag: never re-add defaults
 MAX_BACKUPS = 3
 
 

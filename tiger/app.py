@@ -11,7 +11,7 @@ import time
 from . import config_store, keys
 from .config_store import ConfigError
 from .commands import Vocabulary, MAX_COMMAND_WORDS, club_spoken, pick_club_for, number_phrases, spoken_number
-from .commands import loft_in_name, loft_spoken, standard_wedge
+from .commands import loft_in_name, loft_spoken, standard_wedge, NAMED, named_club
 from .pureplay_api import PurePlayClient, ApiError
 from . import music
 from .spotify_web import SpotifyWeb, SpotifyError, speakable
@@ -62,12 +62,14 @@ class Tiger:
         self.playlists = self.spotify.cached_playlists()   # [{name, uri}], refreshed online
         self.ducker = None                  # music.Ducker, set in main()
         self._followup = None               # (unfinished wake-word sentence, deadline)
+        self._loft_player = None            # player whose bag a loft is being looked up in
         self._playlists_checked = 0
         self._spotify_token_mtime = None
         self.vocab = Vocabulary.build(cfg.get("wake_word", "tiger"),
                                       [v["name"] for v in self.voices],
                                       [p["name"] for p in self.playlists],
-                                      cfg.get("club_names") or {})
+                                      cfg.get("club_names") or {},
+                                      cfg.get("player_bags") or {})
         self.listener = None                # set once the mic is open
         self.input_mode = "mic"
         self._cfg_mtime = config_store.config_mtime(base_dir)
@@ -182,7 +184,8 @@ class Tiger:
             if self.listener is not None:
                 self.listener.set_device((new.get("mic") or {}).get("device"))
                 print("[Tiger] Switching microphone.")
-        if (old.get("club_names") or {}) != (new.get("club_names") or {}):
+        if (old.get("club_names") or {}) != (new.get("club_names") or {}) or \
+                (old.get("player_bags") or {}) != (new.get("player_bags") or {}):
             self.rebuild_vocab()            # your own club names, from Tiger Settings > Bag
             self.status("Club names updated.")
         if old.get("wake_word") != new.get("wake_word"):
@@ -382,7 +385,34 @@ class Tiger:
     async def do_hotkey(self, name):
         await self.press(name)
 
+    # ---------- bags (Tiger Settings > Bag): a shared default, and optional per-player bags ----------
+    def bag_for(self, player):
+        """(carry_yards, club_names) for this player: their own bag if they have one, else the
+        default bag. Matched on the Pureplay name, ignoring case."""
+        name = ((player or {}).get("name") or "").strip().lower()
+        for key, bag in (self.cfg.get("player_bags") or {}).items():
+            if key.strip().lower() == name and name:
+                return (bag.get("carry_yards") or {}), (bag.get("club_names") or {})
+        return (self.cfg.get("carry_yards") or {}), (self.cfg.get("club_names") or {})
+
+    async def resolve_club_name(self, spoken):
+        """Someone's own club name ("rescue") -> the club type in the active player's bag."""
+        try:
+            _, player = await self.active_player()
+        except ApiError:
+            player = None
+        ctype = named_club(self.bag_for(player)[1], spoken)
+        if ctype is None:
+            who = self.spoken_name(player, "") if player else ""
+            self.speaker.say(f"{spoken.capitalize()} isn't one of {who}'s clubs." if who else
+                             f"{spoken.capitalize()} isn't one of the clubs.")
+        return ctype
+
     async def do_club_set(self, club_type):
+        if isinstance(club_type, str) and club_type.startswith(NAMED):
+            club_type = await self.resolve_club_name(club_type[len(NAMED):])
+            if club_type is None:
+                return
         if not self.api.has_control:
             if club_type == "Putter":
                 return await self.press("putter")
@@ -398,7 +428,8 @@ class Tiger:
             if loft_in_name(b.get("name")) == loft:
                 return b
         spoken = number_phrases(loft)[0]
-        ctype = self.vocab.clubs.get(f"{spoken} degree") or self.vocab.clubs.get(spoken)
+        names = self.bag_for(self._loft_player)[1]
+        ctype = named_club(names, f"{spoken} degree") or named_club(names, spoken)
         if ctype:
             match = [b for b in bag if b.get("type") == ctype]
             if match:
@@ -413,6 +444,7 @@ class Tiger:
         snap, player = await self.active_player()
         if not player:
             raise ApiError("not_ready", blockers=["not_your_turn"])
+        self._loft_player = player
         entry = self.find_loft_club(player.get("bag") or [], loft)
         if entry is None:
             self.speaker.say(f"No {loft_spoken(loft)} in the bag.")
@@ -453,7 +485,7 @@ class Tiger:
         if to_pin is not None and abs(to_pin * M_TO_YD - yards) <= 5 and self.pureplay_suggests(snap):
             return await self.pureplay_club()
         types = [b.get("type") for b in player.get("bag") or []]
-        choice = pick_club_for(yards, self.cfg.get("carry_yards", {}), types)
+        choice = pick_club_for(yards, self.bag_for(player)[0], types)
         if not choice:
             self.speaker.say("Add your carry distances in Tiger Settings first.")
             return
@@ -475,7 +507,7 @@ class Tiger:
             return await self.pureplay_club(prefix)
         yards = player["distanceToHoleM"] * M_TO_YD
         types = [b.get("type") for b in player.get("bag") or []]
-        choice = pick_club_for(yards, self.cfg.get("carry_yards", {}), types)
+        choice = pick_club_for(yards, self.bag_for(player)[0], types)
         if not choice:
             self.speaker.say("Turn on club suggestion in Pureplay, or add your distances in "
                              "Tiger Settings.")
@@ -629,7 +661,8 @@ class Tiger:
         self.vocab = Vocabulary.build(self.cfg.get("wake_word", "tiger"),
                                       [v["name"] for v in self.voices],
                                       [p["name"] for p in self.playlists],
-                                      self.cfg.get("club_names") or {})
+                                      self.cfg.get("club_names") or {},
+                                      self.cfg.get("player_bags") or {})
         if self.listener is not None:
             self.listener.set_grammar(self.vocab.grammar())
 

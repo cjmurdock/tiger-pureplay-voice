@@ -1093,7 +1093,8 @@ class SettingsWindow:
         tab = ttk.Frame(self.nb, padding=12)
         self.nb.add(tab, text="Bag")
         self.tabs["Bag"] = tab
-        ttk.Label(tab, text="Your clubs. Carry is in yards: Tiger uses it for \"what should I hit "
+        ttk.Label(tab, text="Clubs for each player: pick a player under \"Bag for\" to give them "
+                            "their own bag; everyone else uses the default bag. Carry is in yards: Tiger uses it for \"what should I hit "
                             "from one fifty\" and when Pureplay's club suggestion is off (with it on, "
                             "Pureplay picks from your Pureplay bag). Leave a carry blank for a club "
                             "you don't carry.\nWedges by loft (\"Tiger, the 56\", \"sixty degree\") "
@@ -1103,18 +1104,22 @@ class SettingsWindow:
                             "on a sand wedge you call your 60. These are your settings: Tiger "
                             "updates never change them.",
                   style="Hint.TLabel", wraplength=700, justify="left").pack(anchor="w")
+        who = ttk.Frame(tab)
+        who.pack(fill="x", pady=(10, 0))
+        ttk.Label(who, text="Bag for").pack(side="left", padx=(0, 6))
+        self.bag_owner = tk.StringVar(value=self.DEFAULT_BAG)
+        self.bag_owner_box = ttk.Combobox(who, textvariable=self.bag_owner, state="readonly",
+                                          width=28, postcommand=self.update_bag_owners)
+        self.bag_owner_box.pack(side="left")
+        self.bag_owner_box.bind("<<ComboboxSelected>>", lambda _: self.load_bag())
+        self.bag_own_btn = ttk.Button(who, text="Use the default bag", command=self.drop_player_bag)
+        self.bag_owner_msg = ttk.Label(who, style="Hint.TLabel")
+        self.bag_owner_msg.pack(side="left", padx=(10, 0))
         self.bag_grid = ttk.Frame(tab)
         self.bag_grid.pack(fill="x", pady=(10, 0))
-        carries = self.cfg.get("carry_yards") or {}
-        names = self.cfg.get("club_names") or {}
-        self.bag_clubs = [c for c in ALL_CLUB_TYPES
-                          if c in CLUB_ORDER or c == "Putter" or c in carries or names.get(c)]
-        self.carry_vars, self.name_vars = {}, {}
-        for c in ALL_CLUB_TYPES:
-            self.carry_vars[c] = tk.StringVar(value=str(carries[c]) if carries.get(c) is not None
-                                              and c in carries else "")
-            self.name_vars[c] = tk.StringVar(value=", ".join(names.get(c) or []))
-        self.draw_bag()
+        self.carry_vars = {c: tk.StringVar() for c in ALL_CLUB_TYPES}
+        self.name_vars = {c: tk.StringVar() for c in ALL_CLUB_TYPES}
+        self.update_bag_owners()
 
         row = ttk.Frame(tab)
         row.pack(fill="x", pady=(10, 0))
@@ -1128,7 +1133,68 @@ class SettingsWindow:
         ttk.Button(row, text="Save bag", command=self.save_distances).pack(side="right", padx=(0, 6))
         self.carry_msg = ttk.Label(tab, style="Bad.TLabel", wraplength=700, justify="left")
         self.carry_msg.pack(anchor="w", pady=(8, 0))
+        self.load_bag()
+
+    DEFAULT_BAG = "Everyone (default bag)"
+
+    def update_bag_owners(self):
+        """Players to choose from: names with a bag, a "say it as" name, or seen in Pureplay."""
+        seen = (config_store.read_status(self.base_dir) or {}).get("players") or []
+        names = []
+        for n in list(self.cfg.get("player_bags") or {}) + list(self.cfg.get("player_names") or {}) + seen:
+            if n and n.lower() not in {x.lower() for x in names}:
+                names.append(n)
+        self.bag_owner_box.configure(values=[self.DEFAULT_BAG] + names)
+
+    def _player_bag_key(self, owner):
+        for key in self.cfg.get("player_bags") or {}:
+            if key.strip().lower() == owner.strip().lower():
+                return key
+        return None
+
+    def current_bag(self):
+        """(carry_yards, club_names, has_own_bag) for the bag owner picked at the top."""
+        owner = self.bag_owner.get()
+        key = None if owner == self.DEFAULT_BAG else self._player_bag_key(owner)
+        if key:
+            bag = (self.cfg.get("player_bags") or {})[key]
+            return bag.get("carry_yards") or {}, bag.get("club_names") or {}, True
+        return self.cfg.get("carry_yards") or {}, self.cfg.get("club_names") or {}, False
+
+    def load_bag(self):
+        carries, names, own = self.current_bag()
+        for c in ALL_CLUB_TYPES:
+            self.carry_vars[c].set(str(carries[c]) if carries.get(c) is not None else "")
+            self.name_vars[c].set(", ".join(names.get(c) or []))
+        self.bag_clubs = [c for c in ALL_CLUB_TYPES
+                          if c in CLUB_ORDER or c == "Putter" or c in carries or names.get(c)]
+        owner = self.bag_owner.get()
+        if owner == self.DEFAULT_BAG:
+            text = "Used for every player who doesn't have a bag of their own."
+        elif own:
+            text = f"{owner} has their own bag."
+        else:
+            text = f"{owner} uses the default bag. Change it and Save to give {owner} their own."
+        self.bag_owner_msg.configure(text=text)
+        if own:
+            self.bag_own_btn.pack(side="left", padx=(6, 0), before=self.bag_owner_msg)
+        else:
+            self.bag_own_btn.pack_forget()
+        self.carry_msg.configure(text="")
+        self.draw_bag()
         self.update_add_list()
+
+    def drop_player_bag(self):
+        owner = self.bag_owner.get()
+        key = self._player_bag_key(owner)
+        if not key or not messagebox.askyesno(
+                "Use the default bag", f"Remove {owner}'s own bag? {owner} will use the default "
+                                       "bag again."):
+            return
+        bags = dict(self.cfg.get("player_bags") or {})
+        bags.pop(key, None)
+        if self.save({"player_bags": bags}, f"{owner} now uses the default bag"):
+            self.load_bag()
 
     def draw_bag(self):
         for w in self.bag_grid.winfo_children():
@@ -1178,9 +1244,11 @@ class SettingsWindow:
                                  style="TLabel")
 
     def reset_bag(self):
-        if not messagebox.askyesno("Reset your bag",
-                                   "Put back Tiger's standard clubs and distances, and remove your "
-                                   "own club names?"):
+        owner = self.bag_owner.get()
+        whose = "the default bag" if owner == self.DEFAULT_BAG else f"{owner}'s bag"
+        if not messagebox.askyesno("Reset the bag",
+                                   f"Put Tiger's standard clubs and distances in {whose}, and "
+                                   "remove its own club names?"):
             return
         from .commands import DEFAULT_CARRY_YARDS
         for c in ALL_CLUB_TYPES:
@@ -1213,7 +1281,15 @@ class SettingsWindow:
             text="" if not odd else "Saved, but check: " + "; ".join(
                 f"{club_label(b)} goes farther than {club_label(a).lower()}" for a, b in odd[:3]) + ".",
             style="Bad.TLabel")
-        self.save({"carry_yards": carries, "club_names": names}, "Bag saved")
+        owner = self.bag_owner.get()
+        if owner == self.DEFAULT_BAG:
+            self.save({"carry_yards": carries, "club_names": names}, "Default bag saved")
+            return
+        bags = dict(self.cfg.get("player_bags") or {})
+        key = self._player_bag_key(owner) or owner
+        bags[key] = {"carry_yards": carries, "club_names": names}
+        if self.save({"player_bags": bags}, f"{owner}'s bag saved"):
+            self.load_bag()
 
     # ------------------------------------------------------------------ status tab
     def build_status_tab(self):
