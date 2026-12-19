@@ -871,29 +871,31 @@ class SettingsWindow:
         from . import manual
         win = tk.Toplevel(self.root)
         win.title("Add Pureplay release notes")
-        win.geometry("640x560")
+        win.minsize(560, 420)
         win.transient(self.root)
         frm = ttk.Frame(win, padding=12)
         frm.pack(fill="both", expand=True)
         ttk.Label(frm, text="Copy the release notes from Pureplay's Discord and paste them below. "
                             "Or take a screenshot of the launcher's Release Notes tab (Windows+Shift+S, "
-                            "then drag over the notes) and click Paste screenshot; do it again for each "
+                            "then drag over the notes) and press Ctrl+V here or click Paste screenshot; do it again for each "
                             "part if they're long. Check the words, then Save. Tiger reads them when you "
                             "ask \u201cTiger, what's new?\u201d", style="Hint.TLabel", wraplength=580,
                   justify="left").pack(anchor="w")
         ttk.Label(frm, text="Name (optional, e.g. \u201cPureplay 1.0\u201d)").pack(anchor="w", pady=(8, 0))
         title = tk.StringVar()
         ttk.Entry(frm, textvariable=title, width=50).pack(anchor="w")
-        box = tk.Text(frm, wrap="word", height=16)
-        box.pack(fill="both", expand=True, pady=(8, 8))
+        # Buttons and status are packed at the bottom first so they always show, even with
+        # Windows display scaling; the text box takes whatever room is left.
+        btns = ttk.Frame(frm)
+        btns.pack(side="bottom", fill="x", pady=(8, 0))
         m = manual.Manuals(self.base_dir, [])
         existing = m.releases()
         status = ttk.Label(frm, style="Hint.TLabel", wraplength=580, justify="left",
                            text=("Already added: " + "; ".join(d["title"] for d in existing[:5]))
                            if existing else "")
-        status.pack(anchor="w")
-        btns = ttk.Frame(frm)
-        btns.pack(fill="x", pady=(8, 0))
+        status.pack(side="bottom", anchor="w")
+        box = tk.Text(frm, wrap="word", height=12)
+        box.pack(fill="both", expand=True, pady=(8, 8))
 
         def save():
             try:
@@ -939,6 +941,21 @@ class SettingsWindow:
                                           "(or add another screenshot).", style="Hint.TLabel")
                 self.root.after(0, done)
             threading.Thread(target=work, daemon=True).start()
+
+        def on_paste(_event=None):
+            """Ctrl+V: text goes in as usual; a screenshot is read with Windows' OCR."""
+            try:
+                text = win.clipboard_get()
+            except tk.TclError:
+                text = ""
+            if text:
+                box.insert("insert", text)
+            else:
+                paste_screenshot()
+            return "break"
+        box.bind("<<Paste>>", on_paste)
+        box.bind("<Control-v>", on_paste)
+        box.bind("<Control-V>", on_paste)
 
         ttk.Button(btns, text="Save", command=save).pack(side="left")
         ttk.Button(btns, text="Cancel", command=win.destroy).pack(side="left", padx=(6, 0))
