@@ -102,7 +102,11 @@ the other Pureplay help articles, release notes included):
   (or "on screen?" if you show them on the main screen). Say **yes** (or "main screen" / "side
   screen") and they appear in a window; say **"Tiger, close the steps"** to close it, or it closes
   by itself after 3 minutes. **"Tiger, next step"** reads the next few out loud instead.
-- **"Tiger, what's new"** says what changed in the guide since you last asked.
+- **"Tiger, what's new"** (or "what's in the latest release", "release notes") reads Pureplay's
+  release notes when its help center has them, and offers to show them in full. Otherwise it says
+  what changed in the guide since Tiger started keeping track, or, on a new install, which guide
+  articles Pureplay updated in the last two weeks. (As of 19 December 2026 Pureplay doesn't post
+  release notes in its help center; they seem to be announced elsewhere.)
 - **How it works:** Tiger keeps its own copy of the manuals (about 130 KB) and finds the best
   section with a plain keyword search. No AI and no graphics card are used, nothing runs while
   nobody's asking, and it works offline once it has its copy. Tiger downloads the guide from

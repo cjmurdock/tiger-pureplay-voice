@@ -11,12 +11,12 @@ import time
 
 from . import config_store, keys
 from .config_store import ConfigError
-from .commands import Vocabulary, MAX_COMMAND_WORDS, club_spoken, pick_club_for, number_phrases, spoken_number
+from .commands import Vocabulary, Command, MAX_COMMAND_WORDS, club_spoken, pick_club_for, number_phrases, spoken_number
 from .commands import loft_in_name, loft_spoken, standard_wedge, NAMED, named_club
 from .commands import plain_answer, club_name_words, CLUB_LOOKUP, DEFAULT_CARRY_YARDS, check_club_names
 from .pureplay_api import PurePlayClient, ApiError
 from . import music, manual, ai, screens
-from .commands import manual_question
+from .commands import manual_question, release_question
 from .spotify_web import SpotifyWeb, SpotifyError, speakable
 
 log = logging.getLogger("tiger")
@@ -255,6 +255,14 @@ class Tiger:
                 heard_log.info("heard %r (%.2f): answer %s", text, conf,
                                ans if isinstance(ans, str) else "yes" if ans else "no")
                 return await self.do_answer(ans)
+        # "Tiger, what's in the latest Pureplay release?"
+        if free and answers_on(self.cfg) and not self.sleeping and \
+                free.get("conf", 0) >= answers_settings(self.cfg)["min_confidence"] and \
+                release_question(free.get("text"), self.vocab.wake_word) and \
+                (self.vocab.parse(text) or Command("")).action in ("", "whats_new"):
+            self._followup = None
+            heard_log.info("heard %r (%.2f): what's new in Pureplay", free.get("text"), free.get("conf", 0))
+            return await self.do_whats_new(None)
         # "Tiger, how do I ..." - a question for the manuals
         question = self.manual_question_in(free)
         if question:
@@ -1186,7 +1194,7 @@ class Tiger:
         if more:
             self.offer_steps()
 
-    def offer_steps(self):
+    def offer_steps(self, what="the full steps"):
         a = answers_settings(self.cfg)
         if a["show_steps"] == "never":
             if self._answer and self._answer["hits"][0].get("steps"):
@@ -1197,7 +1205,7 @@ class Tiger:
             asyncio.get_running_loop().create_task(self.show_steps(screen))
             return
         where = "on the side screen" if screen == "side" else "on screen"
-        self.speaker.say(f"Want the full steps {where}?")
+        self.speaker.say(f"Want {what} {where}?")
         self._question = ("show_steps", None, time.monotonic() + 15)
         if self.ducker is not None:
             self.ducker.hold("listening", 15)
@@ -1284,8 +1292,23 @@ class Tiger:
                 self.speaker.say("That's the last step.")
 
     async def do_whats_new(self, _):
+        """Pureplay's release notes if its help center has any; else what changed in the
+        manuals since Tiger started tracking; else the articles Pureplay updated recently."""
+        pp = self.manuals.data.get("pureplay") if "pureplay" in self.manuals.enabled else None
+        notes = manual.release_docs(pp)
+        if notes:
+            return await self.say_doc(notes[0], "What's in the latest Pureplay release?")
         entries = [e for e in self.manuals.whats_new() if e.get("source") in self.manuals.enabled]
         if not entries:
+            recent = manual.recent_docs(pp)
+            if recent:
+                self.speaker.say(manual.speakable(manual.describe_recent(recent)))
+                self._answer = {"question": "What did Pureplay update recently?",
+                                "hits": [{"source": "pureplay", "doc": d["title"], "url": d.get("url", ""),
+                                          "heading": "", "text": f"Updated {d['updated_at'][:10]}.",
+                                          "steps": []} for d in recent],
+                                "steps_said": 0, "at": time.monotonic()}
+                return
             self.speaker.say("Nothing has changed in the manuals since I started keeping track.")
             return
         unheard = [e for e in entries if not e.get("heard")] or entries[:1]
@@ -1299,6 +1322,25 @@ class Tiger:
             reply = " ".join(manual.describe_changes(e) for e in unheard[:2])
         self.speaker.say(manual.speakable(reply))
         await asyncio.to_thread(self.manuals.mark_heard)
+
+    async def say_doc(self, doc, question):
+        """Read out (or have the AI sum up) one whole article, e.g. release notes."""
+        hits = [{"source": "pureplay", "doc": doc["title"], "url": doc.get("url", ""), **sec}
+                for sec in doc.get("sections", [])]
+        if not hits:
+            return
+        reply = None
+        if self.ai.available():
+            self.speaker.beep()
+            text = "\n".join(f"{h.get('heading', '')}: {h.get('text', '')} {' '.join(h.get('steps') or [])}"
+                             for h in hits)
+            reply = await asyncio.to_thread(self.ai.whats_new, f"{doc['title']}\n{text}")
+        if not reply:
+            first, _ = manual.short_answer(hits[0], question)
+            reply = f"From {doc['title']}, {manual._spoken_date(doc.get('updated_at'))}: {first}"
+        self._answer = {"question": question, "hits": hits[:12], "steps_said": 0, "at": time.monotonic()}
+        self.speaker.say(manual.speakable(reply))
+        self.offer_steps("the full release notes")
 
     def maybe_update_manuals(self, force=False):
         """Start a background check of the manuals at start-up and every day (hourly look to

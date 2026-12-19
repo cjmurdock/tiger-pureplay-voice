@@ -70,6 +70,7 @@ FIXED = [
     "That's as loud as the music goes.", "The music is already off.",
     # answers from the manuals
     "Want the full steps on the side screen?", "Want the full steps on screen?", "Okay.",
+    "Want the full release notes on the side screen?", "Want the full release notes on screen?",
     "I couldn't find that in the manual.", "I couldn't find that in the manual. Try asking another way.",
     "Sorry, I couldn't look that up.", "Ask me a question first.", "The steps aren't up.",
     "There are no more steps.", "That was the last step.", "That's the last step.",

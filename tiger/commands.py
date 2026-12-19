@@ -572,6 +572,33 @@ WHATS_NEW_EXAMPLES = ["what's new", "what's new in pureplay", "what's new in the
                       "what's new in the manual", "what changed", "what changed in pureplay",
                       "what changed in the guide", "what's changed", "anything new",
                       "is there anything new", "what's new in the update", "tell me what's new"]
+for _t in ("the latest release", "the latest update", "the new update", "the new release",
+           "the last update", "the update", "the release", "the new version", "the latest version"):
+    WHATS_NEW_EXAMPLES += [f"what's in {_t}", f"what's new in {_t}", f"what changed in {_t}",
+                           f"tell me about {_t}"]
+WHATS_NEW_EXAMPLES += ["release notes", "the release notes", "read the release notes", "patch notes",
+                       "the patch notes", "what's in the release notes", "latest release",
+                       "what are the release notes", "what are the patch notes"]
+RELEASE_WORDS = {"release", "releases", "update", "updates", "patch", "version"}
+
+
+def release_question(free_text, wake_word):
+    """True for "Tiger, what's in the latest Pureplay release?" (asked any way)."""
+    words = [w for w in (free_text or "").lower().replace(",", " ").replace("?", " ").split()]
+    if wake_word not in words[:MAX_WORDS_BEFORE_WAKE + 1]:
+        return False
+    rest = words[words.index(wake_word) + 1:]
+    text = " ".join(rest)
+    if not rest or len(rest) > MAX_QUESTION_WORDS:
+        return False
+    if _has(text, "release notes", "patch notes", "what's new", "whats new", "what changed",
+            "what's changed", "anything new"):
+        return True
+    return bool(set(rest) & RELEASE_WORDS) and bool(set(rest) & {"what", "what's", "whats", "new",
+                                                                 "latest", "last", "recent", "changed",
+                                                                 "changes", "tell", "notes"}) \
+        and not set(rest) & {"how", "install", "installing", "get", "download", "driver", "drivers",
+                             "graphics", "am"}
 # "Tiger, how do I ..." questions for the manuals (heard by the open-vocabulary recogniser)
 QUESTION_OPENERS = ["how do i", "how do you", "how can i", "how does", "how to", "how would i",
                     "how come", "what is", "what's a", "what's the", "whats", "what are",
@@ -859,7 +886,10 @@ def interpret(tokens, voices=None, playlists=None, clubs=None):
         if toks & {"show", "put", "up"} or screen:
             return C("steps", ("show", screen))
         return C("steps", ("more", None))
-    if _has(text, "what's new", "what changed", "what's changed", "anything new"):
+    if _has(text, "what's new", "what changed", "what's changed", "anything new", "release notes",
+            "patch notes", "latest release") or \
+            (toks & RELEASE_WORDS and toks & {"what's", "latest", "new", "changed", "tell"}
+             and not toks & {"how", "install", "installing", "get", "download"}):
         return C("whats_new")
     if len(tokens) <= 5 and toks & {"side", "main"} and \
             not toks - SCREEN_WORDS - YES_WORDS - {"on", "the", "a"}:

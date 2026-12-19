@@ -800,6 +800,42 @@ def _spoken_date(iso):
     return "on " + d.strftime("%B ") + str(d.day)
 
 
+RELEASE_TITLE = re.compile(r"release notes?|patch notes?|what'?s new|change ?log|\bversion \d|"
+                           r"\bupdate \d|\brelease \d|\bv\d+\.\d", re.I)
+
+
+def release_docs(manual):
+    """Release-notes articles, newest first."""
+    docs = [d for d in (manual or {}).get("docs", []) if RELEASE_TITLE.search(d.get("title", ""))]
+    return sorted(docs, key=lambda d: d.get("updated_at", ""), reverse=True)
+
+
+def recent_docs(manual, days=14, limit=5):
+    """Help articles changed in the last `days` days, newest first (from Pureplay's own dates)."""
+    cutoff = datetime.now(timezone.utc).timestamp() - days * 86400
+    out = []
+    for d in (manual or {}).get("docs", []):
+        if not d.get("id", "").startswith("zd-"):
+            continue
+        try:
+            t = datetime.strptime(d.get("updated_at", "")[:19], "%Y-%m-%dT%H:%M:%S").replace(
+                tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            continue
+        if t >= cutoff:
+            out.append(d)
+    out.sort(key=lambda d: d["updated_at"], reverse=True)
+    return out[:limit]
+
+
+def describe_recent(docs):
+    if not docs:
+        return ""
+    parts = [f"{d['title']}, {_spoken_date(d['updated_at'])}" for d in docs]
+    return ("Pureplay doesn't post release notes in its help center, but these guide articles were "
+            "updated recently: " + "; ".join(parts) + ".")
+
+
 # ---------------------------------------------------------------------------
 # Hotkey check: does the guide still list the keys Tiger presses?
 # ---------------------------------------------------------------------------
