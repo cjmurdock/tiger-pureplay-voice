@@ -160,6 +160,8 @@ def story():
         "<b>Music</b>: let Tiger control Spotify, set the music volume and how far it's turned down "
         "while someone talks, pick Pureplay's voice-chat channel, and connect Spotify for playlists "
         "(see <i>Music with Spotify</i> below).",
+        "<b>Answers</b>: which manuals Tiger answers questions from, where the full steps go (main "
+        "or side screen), and the optional AI add-on (see <i>Questions about Pureplay</i> below).",
         "<b>Status</b>: whether Tiger is running and how it's paired with Pureplay, a <b>Re-pair</b> "
         "button, and shortcuts to the Tiger folder and config.json.",
         "<b>Updates</b>: checks for a new version when the window opens. <b>Update now</b> installs it "
@@ -188,6 +190,22 @@ def story():
         "Volume can change freely. Any line not in the library is fetched the first time it's said and "
         "kept; with no internet, Tiger uses the Windows voice for it instead. Your key is saved only in "
         "your own config.json: don't share that file."])
+    s.append(Paragraph("Questions about Pureplay", H))
+    s.append(Paragraph("Ask \u201cTiger, how do I change the green speed?\u201d or \u201cTiger, what does "
+                       "spin axis mean?\u201d and Tiger answers from the Pureplay User's Guide. It keeps "
+                       "its own copy (no AI, no graphics card, works offline) and checks for a new version "
+                       "every day. If there are more steps, it offers to show them on screen: say "
+                       "<b>yes</b>, then \u201cTiger, close the steps\u201d when you're done, or say "
+                       "\u201cTiger, next step\u201d to hear them. \u201cTiger, what's new\u201d says "
+                       "what changed in the guide.", BODY))
+    s.append(Spacer(1, 4))
+    s += bullets([
+        "<b>Side screen:</b> in Tiger Settings \u2192 <b>Answers</b>, choose where the steps go: the main "
+        "screen (beside the game) or a side screen. <b>Test</b> shows where.",
+        "<b>AI add-on (optional):</b> for answers in Tiger's own words, get a free key at "
+        "<b>aistudio.google.com/apikey</b>, paste it on the Answers tab, tick <b>Use the AI add-on</b> "
+        "and press <b>Test</b>. Your key, your free limit; if it runs out, Tiger goes back to reading "
+        "the manual."])
     s.append(Paragraph("Music with Spotify (optional)", H))
     s.append(Paragraph("Tiger plays Spotify on the sim PC and turns it down whenever someone needs to be "
                        "heard: the moment it hears \u201cTiger\u201d, while it talks, and during Pureplay "

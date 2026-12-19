@@ -68,6 +68,15 @@ FIXED = [
     "To play your liked songs, connect Spotify in Tiger Settings.",
     "You don't have any liked songs yet.", "Playing your liked songs.",
     "That's as loud as the music goes.", "The music is already off.",
+    # answers from the manuals
+    "Want the full steps on the side screen?", "Want the full steps on screen?", "Okay.",
+    "I couldn't find that in the manual.", "I couldn't find that in the manual. Try asking another way.",
+    "Sorry, I couldn't look that up.", "Ask me a question first.", "The steps aren't up.",
+    "There are no more steps.", "That was the last step.", "That's the last step.",
+    "Say next step to hear more.", "I couldn't show the steps.",
+    "I can't find a side screen, so here they are on the main screen.",
+    "Nothing has changed in the manuals since I started keeping track.",
+    "I don't have the Pureplay guide yet. I'll download it once this PC is online.",
 ]
 BLOCKERS = ["the ball's still moving", "there's no round in play", "the game is between phases",
             "nobody is up", "the game is waiting on a ruling",

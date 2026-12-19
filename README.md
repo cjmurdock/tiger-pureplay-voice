@@ -16,6 +16,7 @@ Say **"Tiger"** and ask naturally, and your Pureplay golf simulator does it:
 - **Tiger Settings window:** pick the voice (with a preview), speed and volume, choose the mic with a live level meter, enter your carry distances, check the Pureplay pairing, and update Tiger in one click. A running Tiger picks up changes straight away, so there's no restart. Open it by saying "Tiger, open settings". You can also change the voice by voice: "Tiger, switch to Linda", "Tiger, talk faster".
 - **Natural voices (optional):** Microsoft's Azure neural voices, with every line Tiger says downloaded to a voice library on your PC so it plays instantly and offline. Needs a free Azure key (the free tier covers it); setup steps are in the setup guide.
 - **Music:** "Tiger, play music", "next song", "what's playing", "play my golf playlist". Spotify gets turned down automatically while Tiger talks, while you're giving a command, and during Pureplay party voice chat, then comes back up. Playlists by name need Spotify Premium.
+- **Ask it about Pureplay:** "Tiger, how do I change the green speed?" Tiger answers from the Pureplay User's Guide, keeps its copy up to date by itself, can put the full steps on your main or a side screen, and tells you what's new when the guide changes. No AI needed; an optional AI add-on (your own free Gemini key) gives answers in its own words.
 - **Real names:** say "Cameron, you're up" instead of a Pureplay username like "cjmurdock" (Players tab).
 
 ## Get it

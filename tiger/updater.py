@@ -29,7 +29,7 @@ VERSION_FILE = "version.json"
 # Never overwritten: the person's own settings, pairing and local files.
 KEEP = {"config.json", "token.json", "status.json", "tiger_request.json", "config.backup.json",
         "spotify_token.json", "spotify_playlists.json", VERSION_FILE}
-KEEP_DIRS = {"models", "backups", "voices", ".git"}
+KEEP_DIRS = {"models", "backups", "voices", "manuals", ".git"}
 # Settings where a missing entry is a choice (e.g. a club taken out of the bag), so new
 # defaults are never added inside them.
 NO_MERGE = {"carry_yards", "club_names", "player_bags", "bag_offer_declined"}   # the person's own bag: never re-add defaults

@@ -127,6 +127,15 @@ SECTIONS = [
         ("This command list", ["show the commands", "what can I say", "close the commands"],
          "Opens or closes this PDF"),
     ]),
+    ("Questions about Pureplay", [
+        ("Ask the manual", ["how do I change the green speed", "what does spin axis mean",
+                            "how do I connect my launch monitor", "where is focus mode"],
+         "Says the answer from the Pureplay guide"),
+        ("The full steps", ["show the steps", "show the steps on the side screen", "next step",
+                            "close the steps"], "On a screen, or read out a few at a time"),
+        ("What's new", ["what's new", "what changed in the guide"],
+         "What changed in the guide since you last asked"),
+    ]),
     ("Tiger's voice and settings", [
         ("Pick a voice", ["switch to Linda", "use Mark", "change your voice to Richard", "let me hear Zira"],
          "Answers in the new voice and keeps it"),
@@ -138,7 +147,10 @@ SECTIONS = [
          "Opens or closes Tiger Settings"),
     ]),
 ]
-NOTES = {"Music (Spotify)": "Turn music on in Tiger Settings → Music. Tiger turns the music down while "
+NOTES = {"Questions about Pureplay": "Start with how, what, where, why or can I. Tiger checks the "
+                                     "guide for updates every day. Turn on the AI add-on in Tiger "
+                                     "Settings → Answers for answers in its own words.",
+         "Music (Spotify)": "Turn music on in Tiger Settings → Music. Tiger turns the music down while "
                             "it hears its name, while it talks and during Pureplay voice chat. "
                             "* needs Spotify Premium, connected in the Music tab."}
 
@@ -185,14 +197,19 @@ def footer(canvas, doc):
 def check_examples():
     """Every example must do what its section says (playlists use a stand-in list)."""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from tiger.commands import Vocabulary
+    from tiger.commands import Vocabulary, manual_question
     v = Vocabulary.build(voice_names=["Linda", "Mark", "Richard",
                                       "Zira"], playlist_names=["Golf Mix", "Chill Vibes"],
                          club_names={"SandWedge": ["56 degree"], "Hybrid4": ["rescue"]})
     bad = []
     for title, rows in SECTIONS:
-        for _, says, _ in rows:
+        for what, says, _ in rows:
             for s in says:
+                if what.startswith("Ask the manual"):
+                    if not manual_question("tiger " + s.lower(), "tiger", set(v.examples), v.voices,
+                                           v.playlists, v.clubs):
+                        bad.append(f"{title}: '{s}' isn't taken as a question")
+                    continue
                 cmd = v.parse("tiger " + s.lower().replace(",", ""))
                 if cmd is None or (title.startswith("Music") and cmd.action != "music"):
                     bad.append(f"{title}: '{s}' -> {cmd}")

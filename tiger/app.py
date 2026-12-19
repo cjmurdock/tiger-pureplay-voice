@@ -1,6 +1,7 @@
 """Tiger: voice control for Pureplay golf."""
 import argparse
 import asyncio
+import json
 import subprocess
 import logging
 import os
@@ -14,7 +15,8 @@ from .commands import Vocabulary, MAX_COMMAND_WORDS, club_spoken, pick_club_for,
 from .commands import loft_in_name, loft_spoken, standard_wedge, NAMED, named_club
 from .commands import plain_answer, club_name_words, CLUB_LOOKUP, DEFAULT_CARRY_YARDS, check_club_names
 from .pureplay_api import PurePlayClient, ApiError
-from . import music
+from . import music, manual, ai, screens
+from .commands import manual_question
 from .spotify_web import SpotifyWeb, SpotifyError, speakable
 
 log = logging.getLogger("tiger")
@@ -74,6 +76,13 @@ class Tiger:
                                       cfg.get("club_names") or {},
                                       cfg.get("player_bags") or {})
         self.listener = None                # set once the mic is open
+        self.manuals = manual.Manuals(base_dir, enabled_sources(cfg))   # "Tiger, how do I ..."
+        self.ai = ai.Helper()               # optional AI add-on for answers (own API key)
+        self.ai.configure(cfg)
+        self._answer = None                 # the last manual answer: steps on screen, next step
+        self._manual_task = None
+        self._manual_checked = 0.0
+        self._steps_file = os.path.join(base_dir, manual.MANUALS_DIR, "steps_now.json")
         self.input_mode = "mic"
         self._cfg_mtime = config_store.config_mtime(base_dir)
         self._cfg_error = None
@@ -97,9 +106,9 @@ class Tiger:
         print(f"[Tiger] {text}")
         self._last_message = text
 
-    def submit_text(self, text, conf):
-        """Called from the listener thread."""
-        self.loop.call_soon_threadsafe(self.queue.put_nowait, (text, conf))
+    def submit_text(self, text, conf, free=None):
+        """Called from the listener thread. free = what the open-vocabulary recogniser heard."""
+        self.loop.call_soon_threadsafe(self.queue.put_nowait, (text, conf, free))
 
     async def run(self):
         self.loop = asyncio.get_running_loop()
@@ -110,8 +119,8 @@ class Tiger:
                 not keys.find_exact_window("Tiger Settings"):
             self.open_settings_window()               # Tiger Settings opens with Tiger
         while True:
-            text, conf = await self.queue.get()
-            await self.handle_text(text, conf)
+            text, conf, free = await self.queue.get()
+            await self.handle_text(text, conf, free)
 
     def units_distance(self, metres):
         if self.cfg.get("units", "yards") == "metres" or self.cfg.get("units") == "meters":
@@ -130,6 +139,7 @@ class Tiger:
                 if req:
                     await self.handle_request(req)
                 self.maybe_refresh_playlists()
+                self.maybe_update_manuals()
                 if time.monotonic() - last_status >= 2:
                     last_status = time.monotonic()
                     await asyncio.to_thread(config_store.write_status, self.base_dir,
@@ -154,6 +164,9 @@ class Tiger:
             "message": self._last_message,
             "players": self.players_seen,
             "music": self.music_status(),
+            "manuals": {src: self.manuals.info(src) for src in manual.SOURCES},
+            "manuals_updating": self.manuals.updating,
+            "ai": {"on": self.ai.client is not None, "error": self.ai.last_error},
         }
 
     def reload_config_if_changed(self):
@@ -194,6 +207,11 @@ class Tiger:
                 (old.get("player_bags") or {}) != (new.get("player_bags") or {}):
             self.rebuild_vocab()            # your own club names, from Tiger Settings > Bag
             self.status("Club names updated.")
+        if old.get("answers") != new.get("answers"):
+            self.manuals.set_enabled(enabled_sources(new))
+            if self.listener is not None:
+                self.listener.free_speech = answers_on(new)
+        self.ai.configure(new)
         if old.get("wake_word") != new.get("wake_word"):
             self.status("The wake word changes the next time Tiger starts.")
 
@@ -222,18 +240,43 @@ class Tiger:
             if self.ducker is not None:
                 self.ducker.stop()                # put the music back at its normal volume
             os._exit(0)     # also releases the single-instance lock
+        elif action == "manual_update":
+            self.maybe_update_manuals(force=True)
         elif action == "say" and req.get("text"):
             self.speaker.say(str(req["text"])[:300])
 
     # ---------- recognised speech ----------
-    async def handle_text(self, text, conf):
+    async def handle_text(self, text, conf, free=None):
         # A plain "yes" / "no" answers a question Tiger just asked (no wake word needed).
         q = self._question
         if q and time.monotonic() < q[2] and self.vocab.wake_word not in text.split():
             ans = plain_answer(text.split())
             if ans is not None and conf >= self.cfg.get("min_confidence", 0.85):
-                heard_log.info("heard %r (%.2f): answer %s", text, conf, "yes" if ans else "no")
+                heard_log.info("heard %r (%.2f): answer %s", text, conf,
+                               ans if isinstance(ans, str) else "yes" if ans else "no")
                 return await self.do_answer(ans)
+        # "Tiger, how do I ..." - a question for the manuals
+        question = self.manual_question_in(free)
+        if question:
+            self._followup = None
+            if self.ducker is not None:
+                self.ducker.release("listening", after=0.6)
+            fconf = free.get("conf", 0.0)
+            need = answers_settings(self.cfg)["min_confidence"]
+            if self.sleeping:
+                heard_log.info("heard question %r (%.2f): asleep, ignored", question, fconf)
+            elif fconf < need:
+                heard_log.info("heard question %r (%.2f): not sure enough (needs %.2f), ignored",
+                               question, fconf, need)
+            else:
+                print(f"? {question}   ({fconf:.2f})")
+                heard_log.info("heard question %r (%.2f)", question, fconf)
+                try:
+                    await self.do_manual_question(question)
+                except Exception:
+                    log.exception("Answering failed: %s", question)
+                    self.speaker.say("Sorry, I couldn't look that up.")
+            return
         cmd = self.vocab.parse(text)
         # tiger_log.txt keeps only sentences that contain the wake word, not room conversation.
         woke = self.vocab.wake_word in text.split()
@@ -254,6 +297,8 @@ class Tiger:
                 heard_log.info("heard %r (%.2f): not a command (yet); listening %ds for the rest",
                                text, conf, FOLLOWUP_S)
                 self._followup = (text, time.monotonic() + FOLLOWUP_S)
+                if self.listener is not None and self.listener.free_speech:
+                    self.listener.listen_free_next(FOLLOWUP_S)   # it may be a question
                 if self.ducker is not None:
                     self.ducker.hold("listening", FOLLOWUP_S)
             elif woke:
@@ -1080,6 +1125,216 @@ class Tiger:
                          "do a flyover, how far, how am I doing, or talk faster. "
                          "Say show the commands to see them all.")
 
+    # ---------- answers from the manuals ("Tiger, how do I ...") ----------
+    def manual_question_in(self, free):
+        if not free or not answers_on(self.cfg):
+            return None
+        wake = self.vocab.wake_word
+        text = free.get("text") or ""
+        follow_text = None
+        if wake not in text.split()[:5]:
+            # the second half of "Tiger ... (pause) ... how do I ..."
+            follow_text = f"{wake} {text}"
+        return manual_question(follow_text or text, wake, self._examples(), self.vocab.voices,
+                               self.vocab.playlists, self.vocab.clubs)
+
+    def _examples(self):
+        if getattr(self, "_examples_for", None) is not self.vocab:
+            self._examples_for = self.vocab
+            self._example_set = set(self.vocab.examples)
+        return self._example_set
+
+    async def do_manual_question(self, question):
+        hits = await asyncio.to_thread(self.manuals.search, question, 5)
+        reply, used = None, hits[:1]
+        if hits and self.ai.available():
+            self.speaker.beep()                                  # thinking...
+            r = await asyncio.to_thread(self.ai.answer, question, hits)
+            if r:
+                if r.get("found") is False or not r.get("answer"):
+                    heard_log.info("AI: not in the manual (%s)", question)
+                    self.speaker.say("I couldn't find that in the manual.")
+                    self._answer = None
+                    return
+                reply = manual.speakable(str(r["answer"]))
+                nums = [n for n in (r.get("sections") or []) if isinstance(n, int) and 1 <= n <= len(hits)]
+                used = [hits[n - 1] for n in nums] or hits[:1]
+        if reply is None:
+            if not manual.good_enough(hits) and "pureplay" in self.manuals.enabled and \
+                    not self.manuals.data.get("pureplay"):
+                self.speaker.say("I don't have the Pureplay guide yet. I'll download it once this "
+                                 "PC is online.")
+                self.maybe_update_manuals(force=True)
+                return
+            if not manual.good_enough(hits):
+                heard_log.info("no good match for %r (best %s)", question,
+                               f"{hits[0]['doc']} / {hits[0]['heading']}" if hits else "none")
+                self.speaker.say("I couldn't find that in the manual. Try asking another way.")
+                self._answer = None
+                return
+            reply, left = manual.short_answer(hits[0], question)
+            more = left > 0
+            steps_said = len(hits[0].get("steps") or []) - left if hits[0].get("steps") else 0
+        else:
+            more = any(h.get("steps") for h in used) or len(used) > 1 or \
+                sum(len((h.get("text") or "").split()) for h in used) > 60
+            steps_said = 0                       # the AI put it in its own words: "next step" starts at 1
+        best = used[0]
+        heard_log.info("answer from %s / %s: %s", best["doc"], best.get("heading", ""), reply)
+        self._answer = {"question": question, "hits": used, "steps_said": steps_said, "at": time.monotonic()}
+        self.speaker.say(reply)
+        if more:
+            self.offer_steps()
+
+    def offer_steps(self):
+        a = answers_settings(self.cfg)
+        if a["show_steps"] == "never":
+            if self._answer and self._answer["hits"][0].get("steps"):
+                self.speaker.say("Say next step to hear more.")
+            return
+        screen = self.steps_screen()
+        if a["show_steps"] == "always":
+            asyncio.get_running_loop().create_task(self.show_steps(screen))
+            return
+        where = "on the side screen" if screen == "side" else "on screen"
+        self.speaker.say(f"Want the full steps {where}?")
+        self._question = ("show_steps", None, time.monotonic() + 15)
+        if self.ducker is not None:
+            self.ducker.hold("listening", 15)
+
+    def steps_screen(self):
+        """Where the steps go: the side screen if one is set up and plugged in, else the main."""
+        a = answers_settings(self.cfg)
+        if a["screen"] == "side" and (self.input_mode == "type" or screens.has_side_screen()):
+            return "side"
+        return "main"
+
+    async def show_steps(self, screen=None):
+        if not self._answer:
+            self.speaker.say("Ask me a question first.")
+            return
+        a = answers_settings(self.cfg)
+        screen = screen or self.steps_screen()
+        data = {"question": self._answer["question"], "items": manual.full_text(self._answer["hits"]),
+                "where": screen, "close_after_s": a["close_after_s"]}
+        if self.input_mode == "type" or sys.platform != "win32":
+            from .steps_window import as_text
+            print(f"--- Tiger Steps ({screen} screen) ---\n{as_text(data)}\n---")
+            return
+        mon, where = await asyncio.to_thread(screens.pick, screen, a["side_monitor"],
+                                             self.cfg.get("game_window_title", "Pureplay"))
+        data["monitor"], data["where"] = mon, where
+        await asyncio.to_thread(self.close_steps_window)
+        try:
+            os.makedirs(os.path.dirname(self._steps_file), exist_ok=True)
+            with open(self._steps_file, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            python = sys.executable
+            pythonw = os.path.join(os.path.dirname(python), "pythonw.exe")
+            if os.path.exists(pythonw):
+                python = pythonw
+            subprocess.Popen([python, os.path.join(self.base_dir, "tiger.py"), "--steps", self._steps_file],
+                             cwd=self.base_dir, creationflags=0x00000008)
+        except OSError as e:
+            self.status(f"Couldn't show the steps: {e}")
+            self.speaker.say("I couldn't show the steps.")
+            return
+        if screen == "side" and where == "main":
+            self.speaker.say("I can't find a side screen, so here they are on the main screen.")
+        # Give Pureplay its focus back once the window is up, so the game keeps its sound
+        # and keys.
+        for _ in range(20):
+            await asyncio.sleep(0.25)
+            if keys.find_exact_window(STEPS_TITLE):
+                break
+        await asyncio.to_thread(keys.focus_window, self.cfg.get("game_window_title", "Pureplay"))
+
+    def close_steps_window(self):
+        hwnd = keys.find_exact_window(STEPS_TITLE)
+        if hwnd:
+            keys.close_window(hwnd)
+            return True
+        return False
+
+    async def do_steps(self, arg):
+        action, screen = arg
+        if action == "show":
+            await self.show_steps(screen)
+        elif action == "close":
+            if not await asyncio.to_thread(self.close_steps_window):
+                self.speaker.say("The steps aren't up.")
+            else:
+                await asyncio.sleep(0.3)
+                await asyncio.to_thread(keys.focus_window, self.cfg.get("game_window_title", "Pureplay"))
+        else:                                                    # next step(s)
+            a = self._answer
+            steps = (a or {}).get("hits", [{}])[0].get("steps") or []
+            if not a or not steps:
+                self.speaker.say("There are no more steps." if a else "Ask me a question first.")
+                return
+            start = a["steps_said"]
+            if start >= len(steps):
+                self.speaker.say("That was the last step.")
+                return
+            chunk = manual.limit_words(steps[start:start + manual.MAX_SPOKEN_STEPS], 45)
+            a["steps_said"] = start + len(chunk)
+            self.speaker.say(manual.speakable(" ".join(f"Step {start + i + 1}: {x.rstrip('.')}."
+                                                       for i, x in enumerate(chunk))))
+            if a["steps_said"] >= len(steps):
+                self.speaker.say("That's the last step.")
+
+    async def do_whats_new(self, _):
+        entries = [e for e in self.manuals.whats_new() if e.get("source") in self.manuals.enabled]
+        if not entries:
+            self.speaker.say("Nothing has changed in the manuals since I started keeping track.")
+            return
+        unheard = [e for e in entries if not e.get("heard")] or entries[:1]
+        reply = None
+        if self.ai.available():
+            text = "\n\n".join(f"{c['kind'].upper()}: {c['title']}\n{c.get('text', '')}"
+                               for e in unheard[:3] for c in e["changes"][:6])
+            self.speaker.beep()
+            reply = await asyncio.to_thread(self.ai.whats_new, text)
+        if not reply:
+            reply = " ".join(manual.describe_changes(e) for e in unheard[:2])
+        self.speaker.say(manual.speakable(reply))
+        await asyncio.to_thread(self.manuals.mark_heard)
+
+    def maybe_update_manuals(self, force=False):
+        """Start a background check of the manuals at start-up and every day (hourly look to
+        see whether a day has passed). Never blocks; keeps the last good copy if offline."""
+        if not answers_on(self.cfg) or (self._manual_task and not self._manual_task.done()):
+            return
+        if not force and time.monotonic() - self._manual_checked < 3600 and self._manual_checked:
+            return
+        self._manual_checked = time.monotonic()
+        self._manual_task = asyncio.get_running_loop().create_task(self._update_manuals(force))
+
+    async def _update_manuals(self, force):
+        try:
+            changes = await asyncio.to_thread(self.manuals.update_all, force)
+        except Exception:
+            log.exception("Manual update failed")
+            return
+        if not changes:
+            if force:
+                self.status("The manuals are up to date.")
+            return
+        names = ", ".join(manual.SOURCES[s]["short"] for s in changes)
+        self.status(f"Updated {names}. Say \"Tiger, what's new\" to hear what changed.")
+        if answers_settings(self.cfg)["announce_updates"] and not self.sleeping:
+            self.speaker.say(f"I just got an update to {names}. Say what's new to hear about it.")
+        if "pureplay" in changes:
+            for name, label, mine, theirs in manual.hotkey_changes(self.manuals.data.get("pureplay"),
+                                                                   self.cfg.get("hotkeys")):
+                msg = (f"Pureplay's guide now says {label.title()} is {theirs.upper()}, "
+                       f"but Tiger presses {mine.upper()}. Change \"{name}\" in config.json if it moved.")
+                self.status(msg)
+                log.warning(msg)
+                if not self.sleeping:
+                    self.speaker.say(f"Heads up: Pureplay's guide has a new key for {label}. "
+                                     "Check Tiger's hotkeys.")
+
     # ---------- game events ----------
     async def on_event(self, name, data):
         ann = self.cfg.get("announce", {})
@@ -1166,6 +1421,15 @@ class Tiger:
         if not q or time.monotonic() > q[2]:
             return                                   # nothing was asked: ignore
         kind, player, _ = q
+        if kind == "show_steps":
+            if yes is False:
+                self.speaker.say("Okay.")
+            else:
+                await self.show_steps(yes if isinstance(yes, str) else None)
+            return
+        if isinstance(yes, str):
+            self._question = q                       # "side screen" doesn't answer this one
+            return
         if kind == "save_bag":
             name = player.get("name") or ""
             spoken = self.spoken_name(player)
@@ -1203,6 +1467,28 @@ class Tiger:
         if parts:
             self.speaker.say(" ".join(parts))
         self.maybe_offer_bag(player)
+
+
+STEPS_TITLE = "Tiger Steps"
+ANSWER_DEFAULTS = {"enabled": True, "sources": {k: v["default"] for k, v in manual.SOURCES.items()},
+                   "show_steps": "ask", "screen": "main", "side_monitor": "",
+                   "announce_updates": True, "min_confidence": 0.6, "close_after_s": 180}
+
+
+def answers_settings(cfg):
+    a = dict(ANSWER_DEFAULTS)
+    a.update((cfg or {}).get("answers") or {})
+    a["sources"] = {**ANSWER_DEFAULTS["sources"], **(a.get("sources") or {})}
+    return a
+
+
+def answers_on(cfg):
+    return bool(answers_settings(cfg)["enabled"])
+
+
+def enabled_sources(cfg):
+    a = answers_settings(cfg)
+    return [k for k, on in a["sources"].items() if on and k in manual.SOURCES]
 
 
 # ---------------------------------------------------------------------------
@@ -1243,6 +1529,9 @@ def main(argv=None):
     ap.add_argument("--voice", metavar="NAME", help="voice to use (overrides config.json)")
     ap.add_argument("--settings", action="store_true", help="open the Tiger Settings window")
     ap.add_argument("--update", action="store_true", help="update Tiger from GitHub (update.bat)")
+    ap.add_argument("--steps", metavar="FILE", help=argparse.SUPPRESS)        # the Tiger Steps window
+    ap.add_argument("--update-manuals", action="store_true",
+                    help="download the latest manuals now and exit")
     ap.add_argument("--from-zip", metavar="ZIP", help=argparse.SUPPRESS)
     ap.add_argument("--yes", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--target", metavar="FOLDER", help=argparse.SUPPRESS)
@@ -1262,6 +1551,24 @@ def main(argv=None):
         else:
             target = os.path.abspath(args.target) if args.target else base_dir
         sys.exit(run_update(target, zip_path=args.from_zip, assume_yes=args.yes))
+
+    if args.steps:
+        from .steps_window import main as steps_main
+        steps_main(args.steps)
+        return
+
+    if args.update_manuals:
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        cfg = config_store.load_config(base_dir)
+        m = manual.Manuals(base_dir, enabled_sources(cfg))
+        changes = m.update_all(force=True)
+        for src in m.enabled:
+            i = m.info(src)
+            print(f"{manual.SOURCES[src]['label']}: {i['docs']} articles, {i['sections']} sections"
+                  + (f" - couldn't check: {i['error']}" if i["error"] else ""))
+        for src, ch in changes.items():
+            print(manual.describe_changes({"source": src, "date": manual.now_iso(), "changes": ch}))
+        return
 
     if args.settings:
         from .settings_window import main as settings_main
@@ -1344,13 +1651,15 @@ def main(argv=None):
             tiger.input_mode = "type"
             print(f"Type commands (e.g. '{tiger.vocab.wake_word} seven iron'). Ctrl+C to quit.")
             def typer():
+                while tiger.loop is None:            # piped input can arrive before Tiger is up
+                    time.sleep(0.05)
                 for line in sys.stdin:
                     line = " ".join(number_phrases(int(w))[0] if w.isdigit() and 0 < int(w) < 400 else w
                                     for w in line.strip().lower().replace(",", " ").split())
                     if line and not line.startswith(tiger.vocab.wake_word + " "):
                         line = f"{tiger.vocab.wake_word} {line}"
                     if line:
-                        tiger.submit_text(line, 1.0)
+                        tiger.submit_text(line, 1.0, {"text": line, "conf": 1.0})
             threading.Thread(target=typer, daemon=True).start()
         else:
             model = cfg["vosk_model"]
@@ -1360,14 +1669,16 @@ def main(argv=None):
                 print(f"Speech model not found at {model}. Run setup.bat first.")
                 sys.exit(1)
             mic = cfg.get("mic", {})
-            def on_text(text, conf):
+            def on_text(text, conf, free=None):
                 if args.debug:
-                    print(f"  (heard: '{text}' {conf:.2f})")
-                tiger.submit_text(text, conf)
+                    print(f"  (heard: '{text}' {conf:.2f})" +
+                          (f"  (any words: '{free['text']}' {free['conf']:.2f})" if free else ""))
+                tiger.submit_text(text, conf, free)
             listener = Listener(model, tiger.vocab.grammar(), on_text,
                                 device=mic.get("device"), sample_rate=mic.get("sample_rate", 16000),
                                 speaker=speaker, wake_word=tiger.vocab.wake_word,
-                                on_wake=ducker.on_wake_word, on_heard=ducker.on_heard)
+                                on_wake=ducker.on_wake_word, on_heard=ducker.on_heard,
+                                free_speech=answers_on(cfg))
             tiger.listener = listener
             threading.Thread(target=listener.run, args=(stop,), daemon=True).start()
         print(f"Tiger is ready. Say '{tiger.vocab.wake_word}' then a command.")

@@ -110,5 +110,26 @@
     "hold_s": 0.8,
     "spotify_client_id": "",
     "spotify_device": ""
+  },
+  "answers": {
+    "enabled": true,
+    "sources": {
+      "pureplay": true,
+      "tiger": true,
+      "spectrum": false
+    },
+    "show_steps": "ask",
+    "screen": "main",
+    "side_monitor": "",
+    "announce_updates": true,
+    "min_confidence": 0.6,
+    "close_after_s": 180
+  },
+  "ai": {
+    "enabled": false,
+    "provider": "gemini",
+    "api_key": "",
+    "model": "",
+    "base_url": ""
   }
 }

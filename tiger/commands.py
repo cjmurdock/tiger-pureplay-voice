@@ -553,6 +553,58 @@ COMMANDS_EXAMPLES += ["commands", "voice commands", "command list", "list of com
                       "what can i say", "list the commands", "commands please",
                       "show me what i can say", "shut the commands", "put the commands away"]
 CLOSE_WORDS = {"close", "hide", "exit", "shut", "dismiss", "away"}
+# Answers from the manuals: the full steps on a screen, more steps, what's new.
+STEP_WORDS = {"step", "steps", "instructions"}
+SCREEN_WORDS = {"side", "main", "screen", "monitor", "display"}
+STEPS_EXAMPLES = []
+for _t in ("the steps", "the full steps", "all the steps", "the instructions", "steps"):
+    STEPS_EXAMPLES += [f"show {_t}", f"show me {_t}", f"put {_t} up", f"put up {_t}",
+                       f"close {_t}", f"hide {_t}", f"put {_t} away",
+                       f"show {_t} on the side screen", f"show {_t} on the main screen",
+                       f"put {_t} on the side screen", f"put {_t} on the main screen"]
+STEPS_EXAMPLES += ["next step", "next steps", "the next step", "what's the next step", "keep going",
+                   "read the rest", "read me the rest", "the rest of the steps", "read the steps",
+                   "read me the steps"]
+SCREEN_ANSWERS = ["side screen", "main screen", "on the side screen", "on the main screen",
+                  "yes on the side screen", "yes on the main screen", "the side screen",
+                  "the main screen", "yes side screen", "yes main screen", "side", "main"]
+WHATS_NEW_EXAMPLES = ["what's new", "what's new in pureplay", "what's new in the guide",
+                      "what's new in the manual", "what changed", "what changed in pureplay",
+                      "what changed in the guide", "what's changed", "anything new",
+                      "is there anything new", "what's new in the update", "tell me what's new"]
+# "Tiger, how do I ..." questions for the manuals (heard by the open-vocabulary recogniser)
+QUESTION_OPENERS = ["how do i", "how do you", "how can i", "how does", "how to", "how would i",
+                    "how come", "what is", "what's a", "what's the", "whats", "what are",
+                    "what does", "what do", "where is", "where's", "where do", "where can",
+                    "why", "when do", "when should", "which setting", "is there", "are there",
+                    "can i", "explain", "tell me about", "what happens", "what if", "do i need",
+                    "does pureplay", "is it possible"]
+# Commands that are questions themselves keep working when said as a question.
+QUESTION_INTENTS = {"say_distance", "say_score", "say_club", "club_for_pin", "club_for",
+                    "commands_open", "music", "whats_new", "answer", "steps"}
+MAX_QUESTION_WORDS = 30
+
+
+def manual_question(free_text, wake_word, examples=(), voices=None, playlists=None, clubs=None):
+    """The question in "Tiger, how do I change the stimp", or None if the sentence is a
+    command (or not for Tiger)."""
+    words = [w for w in (free_text or "").lower().replace(",", " ").split() if w != "[unk]"]
+    if wake_word not in words[:MAX_WORDS_BEFORE_WAKE + 1]:
+        return None
+    rest = words[words.index(wake_word) + 1:]
+    if not rest or len(rest) > MAX_QUESTION_WORDS:
+        return None
+    text = " ".join(rest)
+    if text in examples:
+        return None                                   # one of Tiger's own commands
+    if not any(text == o or text.startswith(o + " ") for o in QUESTION_OPENERS):
+        return None
+    cmd = interpret(rest, voices, playlists, clubs)
+    if cmd is not None and cmd.action in QUESTION_INTENTS:
+        return None                                   # "what's the distance" etc.
+    return text
+
+
 # Projector power (runs the on/off commands set in config.json "projector").
 PROJECTOR_WORDS = {"projector"}
 PROJECTOR_OFF_WORDS = {"off", "down", "shut", "kill", "stop"}
@@ -595,6 +647,10 @@ def plain_answer(tokens):
     """A yes/no said on its own (no wake word needed while Tiger waits for an answer)."""
     extra = set(tokens) - YES_WORDS - NO_WORDS - {"thanks", "thank", "you", "it", "do", "save",
                                                   "now", "my", "bag"}
+    screen = set(tokens) & {"side", "main"}
+    if screen and len(tokens) <= 5 and not (extra - SCREEN_WORDS - {"on", "the", "a"}) \
+            and not set(tokens) & NO_WORDS:
+        return "side" if "side" in screen else "main"     # "on the side screen"
     return None if extra or not tokens else answer_in(tokens)
 
 
@@ -607,7 +663,7 @@ def reserved_words():
         LED_WORDS | {w for c in COLOURS for w in c.split()} | \
         {"percent", "brightness", "brighter", "dimmer"} | MUSIC_WORDS | \
         {"play", "pause", "unpause", "resume", "shuffle", "playing", "louder", "quieter"} | \
-        YES_WORDS | NO_WORDS
+        YES_WORDS | NO_WORDS | STEP_WORDS | {"side", "main", "new", "changed"}
 
 
 # Everyday words that would wake Tiger by accident if used as the wake word.
@@ -685,6 +741,7 @@ class Vocabulary:
         ex += SETTINGS_EXAMPLES
         ex += COMMANDS_EXAMPLES
         ex += PROJECTOR_EXAMPLES
+        ex += STEPS_EXAMPLES + SCREEN_ANSWERS + WHATS_NEW_EXAMPLES
         for word in v.voices:
             for p in VOICE_NAME_PREFIXES:
                 ex.append(f"{p} {word}".strip())
@@ -735,6 +792,7 @@ class Vocabulary:
         [unk] so ordinary conversation is not forced onto command words."""
         g = {f"{self.wake_word} {e}" for e in self.examples}
         g.update(FILLERS)
+        g.update(ANSWER_EXAMPLES + SCREEN_ANSWERS)   # answers to Tiger's questions need no wake word
         g.add(self.wake_word)
         return sorted(g) + ["[unk]"]
 
@@ -792,6 +850,20 @@ def interpret(tokens, voices=None, playlists=None, clubs=None):
         if toks & CLOSE_WORDS:
             return C("commands_close")
         return C("commands_open")
+
+    # Manual answers: the steps on screen, more steps, what's new
+    if toks & STEP_WORDS or _has(text, "keep going", "read the rest", "read me the rest"):
+        if toks & CLOSE_WORDS:
+            return C("steps", ("close", None))
+        screen = "side" if "side" in toks else "main" if "main" in toks else None
+        if toks & {"show", "put", "up"} or screen:
+            return C("steps", ("show", screen))
+        return C("steps", ("more", None))
+    if _has(text, "what's new", "what changed", "what's changed", "anything new"):
+        return C("whats_new")
+    if len(tokens) <= 5 and toks & {"side", "main"} and \
+            not toks - SCREEN_WORDS - YES_WORDS - {"on", "the", "a"}:
+        return C("answer", "side" if "side" in toks else "main")
 
     # Projector power
     if toks & PROJECTOR_WORDS:

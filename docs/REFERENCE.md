@@ -75,6 +75,9 @@ ignores polite filler, so these all work the same:
 | Voice speed / volume | talk faster · talk slower · slow down · speak up · louder · quieter · not so loud |
 | Settings window | settings · open settings · show me the settings · close settings |
 | Tiger itself | go to sleep · wake up · help |
+| Questions about Pureplay | how do I change the green speed · what does spin axis mean · where is focus mode · how do I connect my launch monitor — see *Questions about Pureplay* below |
+| The full steps of an answer | show the steps · show the steps on the side screen · next step · close the steps |
+| What changed in the guide | what's new · what changed in the guide |
 | Command list (this PDF) | show the commands · show me the voice commands · what can I say · close the commands — opens `docs/Tiger_Voice_Commands.pdf` in your PDF viewer; "close" closes just that tab or document |
 
 Voice names are the ones installed on the PC (Tiger reads them at startup). Voice, speed and volume
@@ -85,6 +88,43 @@ on their own are Tiger's voice; add "music" for the music.
 
 Plain left/right with no number nudges 2°. Numbers can be said the golf way ("one fifty",
 "one oh five") or in full ("a hundred and fifty").
+
+## Questions about Pureplay
+
+Ask Tiger how to do something in Pureplay and it answers from the **Pureplay User's Guide** (and
+the other Pureplay help articles, release notes included):
+"Tiger, how do I change the green speed?" · "Tiger, what does spin axis mean?" ·
+"Tiger, can I play with friends online?"
+
+- Start the question with *how, what, where, why, when, is there* or *can I*. Questions that are
+  already Tiger commands ("what club should I hit", "how far") still do what they always did.
+- Tiger says the first steps. If there's more, it asks **"Want the full steps on the side screen?"**
+  (or "on screen?" if you show them on the main screen). Say **yes** (or "main screen" / "side
+  screen") and they appear in a window; say **"Tiger, close the steps"** to close it, or it closes
+  by itself after 3 minutes. **"Tiger, next step"** reads the next few out loud instead.
+- **"Tiger, what's new"** says what changed in the guide since you last asked.
+- **How it works:** Tiger keeps its own copy of the manuals (about 130 KB) and finds the best
+  section with a plain keyword search. No AI and no graphics card are used, nothing runs while
+  nobody's asking, and it works offline once it has its copy. Tiger downloads the guide from
+  Pureplay's help center the first time it starts (a few seconds), checks for a new version when it
+  starts and once a day, downloads only what changed, and keeps the last good copy if the internet is
+  down. When Pureplay's list of keyboard shortcuts changes a
+  key Tiger presses, Tiger tells you.
+- **Speech:** after it hears "Tiger", Tiger also listens with an open vocabulary until the sentence
+  ends, so it can understand questions. Speak clearly; the log (`tiger_log.txt`) shows what it heard.
+- **Tiger Settings → Answers:** turn answers on or off; choose the manuals (the Pureplay guide,
+  Tiger's own help, and the Spectrum Element launch monitor docs, which are off unless you turn them
+  on); check for new versions now; choose whether to show the full steps (ask each time, always or
+  never) and where (the main screen, beside the game, or a side screen); and press **Test** to see
+  the steps window.
+- **AI add-on (optional, off by default):** paste your own free **Google Gemini** API key (press
+  **Get a free key** to get one from Google AI Studio) and tick **Use the AI add-on**. Tiger then
+  sends the question and the few sections it found, and says a short answer in its own words. Each
+  person uses their own key, so it's free and nobody's use counts against anyone else's. If the key
+  is missing, wrong, or the free daily limit runs out, Tiger goes back to reading the manual itself.
+  **Test** checks the key. *Other (OpenAI-compatible API)* works with any service that speaks that
+  API: give its address (for example `https://api.groq.com/openai/v1`), key and model.
+- From a command window, `python tiger.py --update-manuals` downloads the latest manuals now.
 
 ## Tiger Settings window
 
@@ -250,6 +290,16 @@ said "nineties". The sign-in is saved in `spotify_token.json` (kept by updates, 
   Security) and the light entity. `auto_dim_on_round_start` dims the room when a round starts.
   `led_entity` is the LED strip (e.g. `light.sim_led_strip`); leave it empty if you don't have one.
   Strip colours: red, green, blue, white, warm white, yellow, orange, purple, pink, magenta, teal, cyan.
+
+- **`answers`**: `enabled` (true); `sources` (`pureplay`, `tiger`, `spectrum`: which manuals to
+  search); `show_steps` (`"ask"`, `"always"` or `"never"`); `screen` (`"main"` or `"side"`);
+  `side_monitor` (Windows' name for the side screen, e.g. `"\\.\DISPLAY2"`; empty = any screen
+  but the game's); `announce_updates` (true); `min_confidence` (0.6, for questions);
+  `close_after_s` (180). Downloaded manuals are kept in the `manuals\` folder, which updates
+  never touch.
+- **`ai`**: `enabled` (false); `provider` (`"gemini"` or `"openai"`); `api_key`; `model` (empty =
+  pick the newest free Gemini Flash model); `base_url` (for `"openai"`). The key is private: don't
+  share your config.json.
 
 - **`music`**: `enabled`; `volume` (Spotify's mixer level, %); `duck_to` (% of that while ducked);
   `duck_on_wake_word`, `duck_while_tiger_talks`, `duck_for_chat`; `chat_channel` (set in the Music

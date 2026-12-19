@@ -5,3 +5,4 @@ pywin32>=306; sys_platform == "win32"
 pycaw>=20240210; sys_platform == "win32"
 psutil>=5.9; sys_platform == "win32"
 truststore>=0.10
+pypdf>=4.0

@@ -333,11 +333,20 @@ def _resolve_device(device):
     return None
 
 
+FREE_LEAD_CHUNKS = 6      # 1.5 s of audio from before the wake word was spotted
+
+
 class Listener:
-    """Streams the mic into a grammar-limited Vosk recogniser and calls on_text(text, conf)."""
+    """Streams the mic into a grammar-limited Vosk recogniser and calls
+    on_text(text, conf, free) for each sentence.
+
+    free is what a second, open-vocabulary recogniser heard ({"text", "conf"}) or None. It
+    only runs from the moment the wake word is heard until the sentence ends (plus 1.5 s of
+    audio from just before), so questions like "Tiger, how do I change the stimp" can be
+    understood without the rest of the time costing any extra CPU."""
 
     def __init__(self, model_path, grammar, on_text, device=None, sample_rate=16000, speaker=None,
-                 wake_word=None, on_wake=None, on_heard=None):
+                 wake_word=None, on_wake=None, on_heard=None, free_speech=False):
         from vosk import Model, KaldiRecognizer, SetLogLevel
         SetLogLevel(-1)
         self.model = Model(model_path)
@@ -352,6 +361,14 @@ class Listener:
         self.wake_word = (wake_word or "").lower()
         self.on_wake = on_wake            # fn() as soon as the wake word is heard (mid-sentence)
         self.on_heard = on_heard          # fn() when a sentence that had the wake word ends
+        self.free_speech = free_speech    # also run the open-vocabulary recogniser after the wake word
+        self._free_next_until = 0.0       # run it for the next sentence too (a follow-up)
+
+    def listen_free_next(self, seconds):
+        """The next sentence finishes one that was cut off ("Tiger ... how do I ..."), so
+        run the open-vocabulary recogniser on it even without the wake word."""
+        import time
+        self._free_next_until = time.monotonic() + seconds
 
     def _new_recognizer(self):
         rec = self._KaldiRecognizer(self.model, self.sample_rate, self.grammar_json)
@@ -395,9 +412,13 @@ class Listener:
         def callback(indata, frames, t, status):
             audio_q.put(bytes(indata))
 
+        import collections
+        import time
         rec = self._new_recognizer()
         muted = False
         woke = False
+        free = None                       # open-vocabulary recogniser while a sentence runs
+        lead = collections.deque(maxlen=FREE_LEAD_CHUNKS)
         with sd.RawInputStream(samplerate=self.sample_rate, blocksize=4000, device=self.device,
                                dtype="int16", channels=1, callback=callback):
             log.info("Listening on %s", self.describe_device())
@@ -413,18 +434,34 @@ class Listener:
                     self._regrammar.clear()
                     rec = self._new_recognizer()
                     muted = False
+                    free = None
+                    lead.clear()
                     if woke:                      # the sentence was cut off by Tiger talking
                         woke = False
                         self._call(self.on_heard)
+                if free is None and self.free_speech and time.monotonic() < self._free_next_until:
+                    self._free_next_until = 0.0
+                    free = self._start_free(lead)
+                if free is not None:
+                    free.AcceptWaveform(data)
+                else:
+                    lead.append(data)
                 if rec.AcceptWaveform(data):
-                    self._emit(json.loads(rec.Result()))
+                    free_result = None
+                    if free is not None:
+                        free_result = self._free_result(free)
+                        free = None
+                        lead.clear()
+                    self._emit(json.loads(rec.Result()), free_result)
                     if woke:
                         woke = False
                         self._call(self.on_heard)
-                elif self.wake_word and not woke and self.on_wake:
+                elif self.wake_word and not woke and (self.on_wake or self.free_speech):
                     partial = json.loads(rec.PartialResult()).get("partial", "")
                     if self.wake_word in partial.split():
                         woke = True
+                        if self.free_speech and free is None:
+                            free = self._start_free(lead)
                         self._call(self.on_wake)
 
     @staticmethod
@@ -435,10 +472,33 @@ class Listener:
             except Exception:
                 log.exception("Listener hook failed")
 
-    def _emit(self, result):
+    def _start_free(self, lead):
+        try:
+            free = self._KaldiRecognizer(self.model, self.sample_rate)   # no grammar: any words
+            free.SetWords(True)
+        except Exception:
+            log.exception("Couldn't start the open-vocabulary recogniser")
+            return None
+        for chunk in lead:
+            free.AcceptWaveform(chunk)
+        return free
+
+    @staticmethod
+    def _free_result(free):
+        try:
+            r = json.loads(free.FinalResult())
+        except Exception:
+            return None
+        words = r.get("result") or []
+        text = r.get("text", "").strip()
+        if not text:
+            return None
+        return {"text": text, "conf": sum(w.get("conf", 0) for w in words) / len(words) if words else 0.0}
+
+    def _emit(self, result, free=None):
         text = result.get("text", "").strip()
-        if not text or text == "[unk]":
+        if (not text or text == "[unk]") and not free:
             return
         words = result.get("result") or []
         conf = sum(w.get("conf", 0) for w in words) / len(words) if words else 0.0
-        self.on_text(text, conf)
+        self.on_text(text, conf, free)

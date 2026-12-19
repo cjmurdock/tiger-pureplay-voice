@@ -4,6 +4,7 @@
     Microphone   pick the mic, watch a live level meter, set how sure Tiger must be
     Bag          your clubs: carry distances and your own names for them
     Music        Spotify: music volume, turning it down for voices, playlists by name
+    Answers      "Tiger, how do I ...": which manuals, where the full steps go, the AI add-on
     Status       is Tiger running, is it paired with Pureplay (and how), re-pair
 
     Updates      check GitHub for a new version and install it in one click
@@ -81,6 +82,7 @@ class SettingsWindow:
         self.build_distance_tab()
         self.build_players_tab()
         self.build_music_tab()
+        self.build_answers_tab()
         self.build_status_tab()
         self.build_update_tab()
         self.saved_label = ttk.Label(root, style="Hint.TLabel", padding=(12, 0, 12, 10))
@@ -630,6 +632,240 @@ class SettingsWindow:
                      azure={"key": az.get("key", ""), "region": az.get("region", ""),
                             "voice": v.get("azure_voice", "")})
         sp.say(f"{say}, you're up.")
+
+    # ------------------------------------------------------------------ answers tab
+    def answers(self):
+        from .app import answers_settings
+        return answers_settings(self.cfg)
+
+    def save_answers(self, **changes):
+        a = dict(self.cfg.get("answers") or {})
+        a.update(changes)
+        self.save({"answers": a}, "Saved")
+
+    def build_answers_tab(self):
+        from . import manual, screens, ai
+        a = self.answers()
+        tab = ttk.Frame(self.nb, padding=12)
+        self.nb.add(tab, text="Answers")
+        self.tabs["Answers"] = tab
+        self.ans_on = tk.BooleanVar(value=bool(a["enabled"]))
+        ttk.Checkbutton(tab, text="Answer questions, like \"Tiger, how do I change the green speed?\"",
+                        variable=self.ans_on,
+                        command=lambda: self.save_answers(enabled=bool(self.ans_on.get()))).pack(anchor="w")
+        ttk.Label(tab, text="Tiger looks the answer up in its own copy of the manuals, with no AI "
+                            "and no internet needed. It checks for new versions when it starts and "
+                            "once a day.", style="Hint.TLabel", wraplength=640, justify="left").pack(anchor="w")
+
+        src = ttk.Frame(tab)
+        src.pack(fill="x", pady=(8, 0))
+        src.columnconfigure(1, weight=1)
+        self.ans_src, self.ans_src_info = {}, {}
+        for r, (key, info) in enumerate(manual.SOURCES.items()):
+            var = tk.BooleanVar(value=bool(a["sources"].get(key)))
+            self.ans_src[key] = var
+            ttk.Checkbutton(src, text=info["label"], variable=var,
+                            command=lambda: self.save_answers(
+                                sources={k: bool(v.get()) for k, v in self.ans_src.items()})).grid(
+                row=r, column=0, sticky="w")
+            lab = ttk.Label(src, style="Hint.TLabel")
+            lab.grid(row=r, column=1, sticky="w", padx=(12, 0))
+            self.ans_src_info[key] = lab
+        upd = ttk.Frame(tab)
+        upd.pack(fill="x", pady=(4, 0))
+        ttk.Button(upd, text="Check for new versions now", command=self.update_manuals_now).pack(side="left")
+        self.ans_upd_label = ttk.Label(upd, style="Hint.TLabel")
+        self.ans_upd_label.pack(side="left", padx=(10, 0))
+        self.ans_announce = tk.BooleanVar(value=bool(a["announce_updates"]))
+        ttk.Checkbutton(tab, text="Tell me when a manual changes (then say \"Tiger, what's new\")",
+                        variable=self.ans_announce,
+                        command=lambda: self.save_answers(announce_updates=bool(self.ans_announce.get()))
+                        ).pack(anchor="w", pady=(4, 0))
+
+        ttk.Separator(tab).pack(fill="x", pady=10)
+        ttk.Label(tab, text="The full steps", style="Big.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Tiger says the first steps. For the rest it can put them on a screen, or "
+                            "you can say \"Tiger, next step\".", style="Hint.TLabel", wraplength=640,
+                  justify="left").pack(anchor="w")
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(4, 0))
+        self.ans_show = tk.StringVar(value=a["show_steps"])
+        ttk.Label(row, text="Show them:").pack(side="left")
+        for val, text in (("ask", "Ask me each time"), ("always", "Always"), ("never", "Never")):
+            ttk.Radiobutton(row, text=text, value=val, variable=self.ans_show,
+                            command=lambda: self.save_answers(show_steps=self.ans_show.get())).pack(
+                side="left", padx=(8, 0))
+        row = ttk.Frame(tab)
+        row.pack(fill="x", pady=(4, 0))
+        self.ans_screen = tk.StringVar(value=a["screen"])
+        ttk.Label(row, text="On:").pack(side="left")
+        ttk.Radiobutton(row, text="Main screen (beside the game)", value="main",
+                        variable=self.ans_screen, command=self.save_screen).pack(side="left", padx=(8, 0))
+        ttk.Radiobutton(row, text="Side screen:", value="side", variable=self.ans_screen,
+                        command=self.save_screen).pack(side="left", padx=(8, 0))
+        self.monitors = screens.monitors()
+        labels = [m["label"] for m in self.monitors] or ["(only one screen found)"]
+        self.ans_mon = tk.StringVar(value=next((m["label"] for m in self.monitors
+                                                if m["name"] == a["side_monitor"]), "Any screen but the game's"))
+        cb = ttk.Combobox(row, textvariable=self.ans_mon, values=["Any screen but the game's"] + labels,
+                          state="readonly", width=26)
+        cb.pack(side="left", padx=(6, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self.save_screen())
+        ttk.Button(row, text="Test", command=self.test_steps_window).pack(side="left", padx=(6, 0))
+
+        ttk.Separator(tab).pack(fill="x", pady=10)
+        ai_cfg = self.cfg.get("ai") or {}
+        ttk.Label(tab, text="AI add-on (optional)", style="Big.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Better answers in Tiger's own words, using your own free API key, so it "
+                            "costs you nothing and nobody else's use counts against you. Only your "
+                            "question and the bits of the manual Tiger found are sent. With no key, or "
+                            "once the free limit runs out for the day, Tiger goes back to reading the "
+                            "manual itself.", style="Hint.TLabel", wraplength=640, justify="left").pack(anchor="w")
+        self.ai_on = tk.BooleanVar(value=bool(ai_cfg.get("enabled")))
+        ttk.Checkbutton(tab, text="Use the AI add-on", variable=self.ai_on,
+                        command=self.save_ai).pack(anchor="w", pady=(4, 0))
+        form = ttk.Frame(tab)
+        form.pack(fill="x", pady=(2, 0))
+        self.ai_provider = tk.StringVar(value=ai.PROVIDERS.get(ai_cfg.get("provider", "gemini"),
+                                                               ai.PROVIDERS["gemini"]))
+        self.ai_key = tk.StringVar(value=ai_cfg.get("api_key", ""))
+        self.ai_model = tk.StringVar(value=ai_cfg.get("model", ""))
+        self.ai_base = tk.StringVar(value=ai_cfg.get("base_url", ""))
+        ttk.Label(form, text="Service").grid(row=0, column=0, sticky="w")
+        pc = ttk.Combobox(form, textvariable=self.ai_provider, values=list(ai.PROVIDERS.values()),
+                          state="readonly", width=44)
+        pc.grid(row=0, column=1, sticky="w", columnspan=2)
+        pc.bind("<<ComboboxSelected>>", lambda e: self.save_ai())
+        ttk.Label(form, text="API key").grid(row=1, column=0, sticky="w")
+        ttk.Entry(form, textvariable=self.ai_key, show="•", width=46).grid(row=1, column=1, sticky="w")
+        ttk.Button(form, text="Get a free key", command=lambda: self.open_url(ai.GEMINI_KEY_PAGE)).grid(
+            row=1, column=2, sticky="w", padx=(6, 0))
+        ttk.Label(form, text="Model").grid(row=2, column=0, sticky="w")
+        ttk.Entry(form, textvariable=self.ai_model, width=30).grid(row=2, column=1, sticky="w")
+        ttk.Label(form, text="blank = pick the newest free one", style="Hint.TLabel").grid(
+            row=2, column=2, sticky="w", padx=(6, 0))
+        self.ai_base_label = ttk.Label(form, text="Address")
+        self.ai_base_entry = ttk.Entry(form, textvariable=self.ai_base, width=46)
+        for v in (self.ai_key, self.ai_model, self.ai_base):
+            v.trace_add("write", lambda *_: self.save_later("ai", self.ai_changes, "AI add-on saved"))
+        b = ttk.Frame(tab)
+        b.pack(fill="x", pady=(4, 0))
+        ttk.Button(b, text="Test", command=self.test_ai).pack(side="left")
+        self.ai_test_label = ttk.Label(b, style="Hint.TLabel", wraplength=560, justify="left")
+        self.ai_test_label.pack(side="left", padx=(10, 0))
+        self.show_ai_fields()
+        self.refresh_answers()
+
+    def provider_key(self):
+        from . import ai
+        return next((k for k, v in ai.PROVIDERS.items() if v == self.ai_provider.get()), "gemini")
+
+    def show_ai_fields(self):
+        if self.provider_key() == "openai":
+            self.ai_base_label.grid(row=3, column=0, sticky="w")
+            self.ai_base_entry.grid(row=3, column=1, sticky="w")
+        else:
+            self.ai_base_label.grid_remove()
+            self.ai_base_entry.grid_remove()
+
+    def ai_changes(self):
+        return {"ai": {"enabled": bool(self.ai_on.get()), "provider": self.provider_key(),
+                       "api_key": self.ai_key.get().strip(), "model": self.ai_model.get().strip(),
+                       "base_url": self.ai_base.get().strip()}}
+
+    def save_ai(self):
+        self.show_ai_fields()
+        self.save(self.ai_changes(), "AI add-on saved")
+
+    def test_ai(self):
+        from . import ai
+        cfg = dict(self.cfg)
+        cfg.update(self.ai_changes())
+        cfg["ai"]["enabled"] = True
+        helper = ai.Helper()
+        helper.configure(cfg)
+        self.ai_test_label.configure(text="Testing...", style="Hint.TLabel")
+
+        def work():
+            ok, msg = helper.test()
+            self._ui.put(lambda: self.ai_test_label.configure(
+                text=msg, style="Good.TLabel" if ok else "Bad.TLabel"))
+        threading.Thread(target=work, daemon=True).start()
+
+    def save_screen(self):
+        label = self.ans_mon.get()
+        name = next((m["name"] for m in self.monitors if m["label"] == label), "")
+        self.save_answers(screen=self.ans_screen.get(), side_monitor=name)
+
+    def test_steps_window(self):
+        from . import screens, manual
+        a = self.answers()
+        mon, where = screens.pick(a["screen"], a["side_monitor"], self.cfg.get("game_window_title", "Pureplay"))
+        data = {"question": "Where will the steps show", "where": where, "monitor": mon, "close_after_s": 20,
+                "items": [{"title": "Tiger", "heading": "Test", "text": "This is where Tiger shows the "
+                           "full steps of an answer. It closes by itself in 20 seconds, or say "
+                           "\"Tiger, close the steps\".", "steps": ["Ask Tiger a question.",
+                           "Say yes when Tiger offers the full steps.", "Read them here."],
+                           "url": "", "source": manual.SOURCES["tiger"]["label"]}]}
+        path = os.path.join(self.base_dir, manual.MANUALS_DIR, "steps_test.json")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            import json
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            python = sys.executable
+            pythonw = os.path.join(os.path.dirname(python), "pythonw.exe")
+            if sys.platform == "win32" and os.path.exists(pythonw):
+                python = pythonw
+            subprocess.Popen([python, os.path.join(self.base_dir, "tiger.py"), "--steps", path],
+                             cwd=self.base_dir)
+        except OSError as e:
+            self.saved_label.configure(text=f"Couldn't open the test window: {e}")
+
+    def update_manuals_now(self):
+        if tiger_is_running(self.base_dir):
+            config_store.send_request(self.base_dir, "manual_update")
+            self.ans_upd_label.configure(text="Tiger is checking...")
+            return
+        from . import manual
+        from .app import enabled_sources
+        self.ans_upd_label.configure(text="Checking...")
+
+        def work():
+            m = manual.Manuals(self.base_dir, enabled_sources(self.cfg))
+            changes = m.update_all(force=True)
+            errs = [manual.SOURCES[s]["short"] for s in m.enabled if m.info(s)["error"]]
+            msg = ("Couldn't reach " + ", ".join(errs) + "; kept the copy I have." if errs else
+                   "Updated: " + ", ".join(manual.SOURCES[s]["short"] for s in changes) if changes
+                   else "Up to date.")
+            self._ui.put(lambda: (self.ans_upd_label.configure(text=msg), self.refresh_answers()))
+        threading.Thread(target=work, daemon=True).start()
+
+    def refresh_answers(self):
+        from . import manual
+        st = config_store.read_status(self.base_dir) or {}
+        info = st.get("manuals") if tiger_is_running(self.base_dir) else None
+        if not info:
+            m = manual.Manuals(self.base_dir, [])
+            info = {s: m.info(s) for s in manual.SOURCES}
+        for key, lab in self.ans_src_info.items():
+            i = info.get(key) or {}
+            if key == "tiger":
+                text = f"{i.get('sections', 0)} sections, from this copy of Tiger"
+            elif not i.get("docs"):
+                text = "not downloaded yet" + (f" ({i['error']})" if i.get("error") else "")
+            else:
+                when = (i.get("checked_at") or "")[:16].replace("T", " ")
+                text = (f"{i['docs']} articles, {i['sections']} sections; "
+                        + (f"checked {when} UTC" if i.get("downloaded") else "the copy that came with Tiger"))
+                if i.get("error"):
+                    text += f"; last check failed ({i['error'][:60]})"
+            lab.configure(text=text)
+        if st.get("manuals_updating"):
+            self.ans_upd_label.configure(text="Tiger is checking...")
+        ai_st = st.get("ai") or {}
+        if ai_st.get("error") and self.ai_test_label.cget("text") in ("", "Testing..."):
+            self.ai_test_label.configure(text=f"Last try: {ai_st['error']}", style="Bad.TLabel")
 
     # ------------------------------------------------------------------ music tab
     def build_music_tab(self):
@@ -1615,6 +1851,8 @@ class SettingsWindow:
             self.refresh_status()
         if self.current_tab() == "Players":
             self.refresh_players()
+        if self.current_tab() == "Answers":
+            self.refresh_answers()
         if self.current_tab() == "Music":
             self.start_channel_meter()
             self.show_spotify()
@@ -1654,6 +1892,9 @@ class SettingsWindow:
                 self.mark_voice_in_use()
                 if self.current_tab() == "Status":
                     self.refresh_status()
+                if self.current_tab() == "Answers" and now - getattr(self, "_last_ans", 0) > 5:
+                    self._last_ans = now
+                    self.refresh_answers()
         finally:
             self.root.after(80, self.tick)
 

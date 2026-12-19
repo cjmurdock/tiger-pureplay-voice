@@ -21,3 +21,6 @@ tiger_voices.bat
 backups/
 voices/
 version.json
+# Downloaded manuals (answers to "Tiger, how do I ...") and what changed in them
+/manuals/
+docs/manuals/
