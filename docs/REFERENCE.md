@@ -104,11 +104,12 @@ the other Pureplay help articles, release notes included):
   by itself after 3 minutes. **"Tiger, next step"** reads the next few out loud instead.
 - **"Tiger, what's new"** (or "what's in the latest release", "release notes") reads the newest
   Pureplay release notes and offers to show them in full. Pureplay posts its release notes on its
-  Discord (the official-updates and release-notes threads), not in its help center, so add them
+  Discord, not in its help center. Tiger checks for new ones every 3 hours, copied from Discord
+  automatically (see *Release notes from Discord* below). If one hasn't come through, add it
   yourself: copy the post from Discord, then in Tiger Settings → **Answers** click
-  **Add release notes...**, paste it and click **Save**. Tiger picks them up right away (no
-  restart) and can answer questions from them too ("Tiger, what's the caddie?"). **Remove the
-  newest** takes the last one back out. With no release notes added, Tiger says what changed in
+  **Add release notes...**, paste it and click **Save**. Tiger picks it up right away (no
+  restart) and can answer questions from release notes too ("Tiger, what's the caddie?").
+  **Remove the newest** takes the last one you pasted back out. With no release notes added, Tiger says what changed in
   the guide since it started keeping track, or, on a new install, which guide articles Pureplay
   updated in the last two weeks.
 - **How it works:** Tiger keeps its own copy of the manuals (about 130 KB) and finds the best
@@ -133,6 +134,33 @@ the other Pureplay help articles, release notes included):
   **Test** checks the key. **Model** can stay on *Automatic*; **List models** shows what your key can use. *Other (OpenAI-compatible API)* works with any service that speaks that
   API: give its address (for example `https://api.groq.com/openai/v1`), key and model.
 - From a command window, `python tiger.py --update-manuals` downloads the latest manuals now.
+
+
+### Release notes from Discord
+
+Pureplay posts its release notes on its Discord server. Tiger's GitHub repository copies them
+for everyone: a Discord server owned by whoever runs the repository *Follows* Pureplay's
+announcement channels, so each new post is copied into a channel there. Every 3 hours the
+**Pureplay release notes** GitHub Action (`.github/workflows/release-notes.yml`) has a bot read
+that channel and saves the posts to `release_notes.json` on the `release-notes` branch, which
+every Tiger downloads. No bot runs on anyone's PC, and no token is in Tiger. Setup, done once by
+the repository owner:
+
+1. In Discord, create a server (**+** → *Create My Own*) with a text channel, such as
+   `pureplay-updates`.
+2. In Pureplay's Discord, open each release-notes channel and click **Follow** (only shown on
+   announcement channels), then pick your server and channel.
+3. At <https://discord.com/developers/applications> click **New Application**. Under **Bot**,
+   turn off *Public Bot*, turn on **Message Content Intent**, and click **Reset Token** to copy
+   the token.
+4. Under **OAuth2 → URL Generator**, tick *bot*, then *View Channels* and *Read Message
+   History*. Open the URL it makes and add the bot to your server.
+5. In Discord, turn on *Settings → Advanced → Developer Mode*, right-click the channel and
+   choose **Copy Channel ID**.
+6. In the GitHub repository, go to *Settings → Secrets and variables → Actions*. Add a
+   **secret** `DISCORD_BOT_TOKEN` (the token) and a **variable** `DISCORD_CHANNEL_IDS` (the
+   channel ID; separate several with commas).
+7. Under **Actions → Pureplay release notes**, click **Run workflow** to test it.
 
 ## Tiger Settings window
 

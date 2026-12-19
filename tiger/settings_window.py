@@ -904,7 +904,7 @@ class SettingsWindow:
             win.destroy()
 
         def remove_newest():
-            rel = m.releases()
+            rel = [d for d in m.releases() if d["id"].startswith("rel-")]   # pasted ones only
             if rel and messagebox.askyesno("Tiger Settings", f"Remove {rel[0]['title']}?", parent=win):
                 m.remove_release(rel[0]["id"])
                 rest = m.releases()
@@ -947,8 +947,8 @@ class SettingsWindow:
             if key == "tiger":
                 text = f"{i.get('sections', 0)} sections, from this copy of Tiger"
             elif key == manual.RELEASES:
-                text = (f"{i['docs']} added" if i.get("docs") else "none yet") + \
-                    " (Pureplay posts them on Discord: Add release notes...)"
+                text = (f"{i['docs']} release posts" if i.get("docs") else "none yet") + \
+                    " (from Pureplay's Discord, or Add release notes...)"
             elif not i.get("docs"):
                 text = "not downloaded yet" + (f" ({i['error']})" if i.get("error") else "")
             else:

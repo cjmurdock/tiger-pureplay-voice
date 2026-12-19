@@ -21,6 +21,7 @@ import math
 import os
 import re
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -42,15 +43,20 @@ SOURCES = {
     "tiger": {"label": "Tiger's own help", "short": "Tiger's help", "default": True},
     "spectrum": {"label": "Spectrum Element launch monitor docs", "short": "the Element docs",
                  "default": False},
-    "releases": {"label": "Pureplay release notes you've added", "short": "the release notes",
+    "releases": {"label": "Pureplay release notes", "short": "the release notes",
                  "default": True},
 }
-RELEASES = "releases"           # pasted in from Pureplay's Discord (Tiger Settings > Answers)
+RELEASES = "releases"           # from Pureplay's Discord: the feed below, or pasted in Tiger Settings
+# Release notes copied from Pureplay's Discord by the repo's GitHub Action
+# (.github/workflows/release-notes.yml), kept on the release-notes branch.
+RELEASE_FEED = ("https://raw.githubusercontent.com/cjmurdock/tiger-pureplay-voice/"
+                "release-notes/release_notes.json")
 
 MANUALS_DIR = "manuals"
 SHIPPED_DIR = os.path.join("docs", "manuals")
 WHATS_NEW_FILE = "whats_new.json"
 UPDATE_EVERY_S = 24 * 3600
+UPDATE_EVERY = {RELEASES: 3 * 3600}    # release notes are checked more often
 
 
 def now_iso():
@@ -918,7 +924,44 @@ def hotkey_changes(pureplay, hotkeys):
 # ---------------------------------------------------------------------------
 # The store: load, update, search
 # ---------------------------------------------------------------------------
-FETCHERS = {"pureplay": fetch_pureplay, "spectrum": fetch_spectrum}
+def release_doc(title, text, date, doc_id=None, url=""):
+    """One Discord release post as a manual doc."""
+    md = _discord_to_markdown(text)
+    h1 = re.search(r"^#\s+(.+)$", md, re.M)
+    if not (title or "").strip() and h1 and _md_inline(h1.group(1)):
+        title = _md_inline(h1.group(1))
+    if not (title or "").strip():
+        d = datetime.strptime(date[:10], "%Y-%m-%d")
+        title = f"Pureplay release notes, {d.strftime('%B')} {d.day}"
+    secs = sections_from_markdown(md)
+    if not secs:
+        secs = [{"heading": "", "text": _clean(text), "steps": []}]
+    return {"id": doc_id or "rel-" + hashlib.sha1((title + text).encode()).hexdigest()[:10],
+            "title": title, "url": url, "updated_at": date, "sections": secs}
+
+
+def fetch_releases(old=None, get=http_get):
+    """Release notes the GitHub Action copied from Discord, plus the ones pasted by hand
+    (kept as they are). A missing feed (nobody has set the Action up) is not an error."""
+    old = old or {"source": RELEASES, "version": {}, "docs": []}
+    try:
+        feed = get(RELEASE_FEED)
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        return dict(old)                  # no feed (yet): keep what we have
+    keep = [d for d in old.get("docs", []) if not d["id"].startswith("dc-")]
+    docs = []
+    for p in feed.get("posts", [])[:30]:
+        if (p.get("text") or "").strip():
+            docs.append(release_doc(p.get("title", ""), p["text"], p.get("date") or now_iso(),
+                                    doc_id="dc-" + str(p.get("id", "")), url=p.get("url", "")))
+    fed = {json.dumps(d["sections"], sort_keys=True) for d in docs}
+    keep = [d for d in keep if json.dumps(d["sections"], sort_keys=True) not in fed]  # pasted twice
+    return {"source": RELEASES, "version": {"feed": feed.get("updated_at", "")}, "docs": keep + docs}
+
+
+FETCHERS = {"pureplay": fetch_pureplay, "spectrum": fetch_spectrum, "releases": fetch_releases}
 
 
 class Manuals:
@@ -1001,19 +1044,7 @@ class Manuals:
         text = (text or "").strip()
         if not text:
             raise ValueError("Paste the release notes first.")
-        date = date or now_iso()
-        md = _discord_to_markdown(text)
-        h1 = re.search(r"^#\s+(.+)$", md, re.M)
-        if not (title or "").strip() and h1 and _md_inline(h1.group(1)):
-            title = _md_inline(h1.group(1))
-        if not (title or "").strip():
-            d = datetime.strptime(date[:10], "%Y-%m-%d")
-            title = f"Pureplay release notes, {d.strftime('%B')} {d.day}"
-        secs = sections_from_markdown(md)
-        if not secs:
-            secs = [{"heading": "", "text": _clean(text), "steps": []}]
-        doc = {"id": "rel-" + hashlib.sha1((title + text).encode()).hexdigest()[:10], "title": title,
-               "url": "", "updated_at": date, "sections": secs}
+        doc = release_doc(title, text, date or now_iso())
         m = self._read(self._path(RELEASES)) or {"source": RELEASES, "version": {}, "docs": []}
         m["docs"] = [d for d in m["docs"] if d["id"] != doc["id"]] + [doc]
         m["checked_at"] = m["changed_at"] = now_iso()
@@ -1052,7 +1083,7 @@ class Manuals:
             t = datetime.strptime(m.get("checked_at", ""), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         except ValueError:
             return True
-        return (datetime.now(timezone.utc) - t).total_seconds() >= UPDATE_EVERY_S
+        return (datetime.now(timezone.utc) - t).total_seconds() >= UPDATE_EVERY.get(source, UPDATE_EVERY_S)
 
     # updating
     def update(self, source, force=False):

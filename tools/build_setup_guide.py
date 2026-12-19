@@ -197,12 +197,12 @@ def story():
                        "every day. If there are more steps, it offers to show them on screen: say "
                        "<b>yes</b>, then \u201cTiger, close the steps\u201d when you're done, or say "
                        "\u201cTiger, next step\u201d to hear them. \u201cTiger, what's new\u201d reads "
-                       "the newest Pureplay release notes you've added (see below), or what changed in "
-                       "the guide.", BODY))
+                       "the newest Pureplay release notes, or what changed in the guide.", BODY))
     s.append(Spacer(1, 4))
     s += bullets([
-        "<b>Release notes:</b> Pureplay posts them on its Discord. Copy a post, then in Tiger Settings "
-        "\u2192 <b>Answers</b> click <b>Add release notes...</b>, paste it and click <b>Save</b>.",
+        "<b>Release notes:</b> Tiger gets Pureplay's release notes from its Discord by itself. If one "
+        "is missing, copy the post, then in Tiger Settings \u2192 <b>Answers</b> click <b>Add release "
+        "notes...</b>, paste it and click <b>Save</b>.",
         "<b>Side screen:</b> in Tiger Settings \u2192 <b>Answers</b>, choose where the steps go: the main "
         "screen (beside the game) or a side screen. <b>Test</b> shows where.",
         "<b>AI add-on (optional):</b> for answers in Tiger's own words, get a free key at "
