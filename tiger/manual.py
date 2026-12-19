@@ -42,7 +42,10 @@ SOURCES = {
     "tiger": {"label": "Tiger's own help", "short": "Tiger's help", "default": True},
     "spectrum": {"label": "Spectrum Element launch monitor docs", "short": "the Element docs",
                  "default": False},
+    "releases": {"label": "Pureplay release notes you've added", "short": "the release notes",
+                 "default": True},
 }
+RELEASES = "releases"           # pasted in from Pureplay's Discord (Tiger Settings > Answers)
 
 MANUALS_DIR = "manuals"
 SHIPPED_DIR = os.path.join("docs", "manuals")
@@ -295,6 +298,8 @@ def sections_from_markdown(md):
             continue
         if in_code or not s or s.startswith("<details") and not _md_inline(s):
             continue
+        if re.fullmatch(r"\*\*[^*]{1,60}\*\*:?", s):
+            s = "### " + s.strip("*:")                       # a bold line on its own is a heading
         m = re.match(r"^(#{1,4})\s+(.*)", s)
         if m:
             push()
@@ -326,7 +331,10 @@ def sections_from_markdown(md):
         if cur["steps"] and line.startswith(("   ", "\t")):
             cur["steps"][-1] += " " + _md_inline(s.lstrip("-* "))
             continue
-        cur["paras"].append(_md_inline(s.lstrip(">-* ")))
+        para = _md_inline(s.lstrip(">-* "))
+        if s[:1] in "-*" and para and not para.endswith((".", "!", "?", ":")):
+            para += "."                                      # bullet points read as sentences
+        cur["paras"].append(para)
     push()
     return out
 
@@ -598,8 +606,14 @@ def stem(w):
 
 
 def tokens(text):
-    return [stem(w) for w in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)?", text.lower().replace("'", ""))
-            if w not in STOP]
+    out = []
+    for w in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)?", text.lower().replace("'", "").replace("\u2019", "")):
+        if w in STOP:
+            continue
+        w = stem(w)
+        if w not in STOP:                         # "whats" stems to "what"
+            out.append(w)
+    return out
 
 
 class Index:
@@ -836,6 +850,19 @@ def describe_recent(docs):
             "updated recently: " + "; ".join(parts) + ".")
 
 
+def _discord_to_markdown(text):
+    """Discord posts use markdown already; tidy the bits that read badly (emoji codes, mentions,
+    "-#" small text, bullets written as "•")."""
+    out = []
+    for ln in text.splitlines():
+        ln = re.sub(r"<a?:\w+:\d+>|:[a-z0-9_+-]+:|<[@#&!]+\d+>|@everyone|@here", "", ln)
+        ln = re.sub(r"^\s*-#\s*", "", ln)
+        ln = re.sub(r"^(\s*)[•▪◦●]\s*", r"\1- ", ln)
+        ln = ln.replace("__", "").replace("~~", "")
+        out.append(ln.rstrip())
+    return "\n".join(out)
+
+
 # ---------------------------------------------------------------------------
 # Hotkey check: does the guide still list the keys Tiger presses?
 # ---------------------------------------------------------------------------
@@ -942,6 +969,63 @@ class Manuals:
         with self.lock:
             self.data = data
             self._reindex()
+
+    # release notes pasted in Tiger Settings (Pureplay posts them only on Discord)
+    def releases_mtime(self):
+        try:
+            return os.path.getmtime(self._path(RELEASES))
+        except OSError:
+            return None
+
+    def reload_if_changed(self):
+        """Tiger Settings added or removed release notes: pick them up."""
+        mt = self.releases_mtime()
+        if mt != getattr(self, "_rel_mtime", None):
+            self._rel_mtime = mt
+            m = self._read(self._path(RELEASES))
+            with self.lock:
+                if m:
+                    self.data[RELEASES] = m
+                else:
+                    self.data.pop(RELEASES, None)
+                self._reindex()
+            return True
+        return False
+
+    def releases(self):
+        """Pasted release notes, newest first."""
+        m = self.data.get(RELEASES) or self._read(self._path(RELEASES)) or {}
+        return sorted(m.get("docs", []), key=lambda d: d.get("updated_at", ""), reverse=True)
+
+    def add_release(self, title, text, date=None):
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("Paste the release notes first.")
+        date = date or now_iso()
+        md = _discord_to_markdown(text)
+        h1 = re.search(r"^#\s+(.+)$", md, re.M)
+        if not (title or "").strip() and h1 and _md_inline(h1.group(1)):
+            title = _md_inline(h1.group(1))
+        if not (title or "").strip():
+            d = datetime.strptime(date[:10], "%Y-%m-%d")
+            title = f"Pureplay release notes, {d.strftime('%B')} {d.day}"
+        secs = sections_from_markdown(md)
+        if not secs:
+            secs = [{"heading": "", "text": _clean(text), "steps": []}]
+        doc = {"id": "rel-" + hashlib.sha1((title + text).encode()).hexdigest()[:10], "title": title,
+               "url": "", "updated_at": date, "sections": secs}
+        m = self._read(self._path(RELEASES)) or {"source": RELEASES, "version": {}, "docs": []}
+        m["docs"] = [d for d in m["docs"] if d["id"] != doc["id"]] + [doc]
+        m["checked_at"] = m["changed_at"] = now_iso()
+        self._write(f"{RELEASES}.json", m)
+        self.reload_if_changed()
+        return doc
+
+    def remove_release(self, doc_id):
+        m = self._read(self._path(RELEASES)) or {"source": RELEASES, "version": {}, "docs": []}
+        m["docs"] = [d for d in m["docs"] if d["id"] != doc_id]
+        self._write(f"{RELEASES}.json", m)
+        self.reload_if_changed()
 
     def _reindex(self):
         self.index = Index([m for s, m in self.data.items() if s in self.enabled])

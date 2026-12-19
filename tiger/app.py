@@ -140,6 +140,7 @@ class Tiger:
                     await self.handle_request(req)
                 self.maybe_refresh_playlists()
                 self.maybe_update_manuals()
+                self.manuals.reload_if_changed()            # release notes added in Tiger Settings
                 if time.monotonic() - last_status >= 2:
                     last_status = time.monotonic()
                     await asyncio.to_thread(config_store.write_status, self.base_dir,
@@ -1295,7 +1296,8 @@ class Tiger:
         """Pureplay's release notes if its help center has any; else what changed in the
         manuals since Tiger started tracking; else the articles Pureplay updated recently."""
         pp = self.manuals.data.get("pureplay") if "pureplay" in self.manuals.enabled else None
-        notes = manual.release_docs(pp)
+        pasted = self.manuals.releases() if manual.RELEASES in self.manuals.enabled else []
+        notes = sorted(pasted + manual.release_docs(pp), key=lambda d: d.get("updated_at", ""), reverse=True)
         if notes:
             return await self.say_doc(notes[0], "What's in the latest Pureplay release?")
         entries = [e for e in self.manuals.whats_new() if e.get("source") in self.manuals.enabled]
@@ -1325,7 +1327,7 @@ class Tiger:
 
     async def say_doc(self, doc, question):
         """Read out (or have the AI sum up) one whole article, e.g. release notes."""
-        hits = [{"source": "pureplay", "doc": doc["title"], "url": doc.get("url", ""), **sec}
+        hits = [{"source": manual.RELEASES if doc["id"].startswith("rel-") else "pureplay", "doc": doc["title"], "url": doc.get("url", ""), **sec}
                 for sec in doc.get("sections", [])]
         if not hits:
             return
@@ -1337,7 +1339,7 @@ class Tiger:
             reply = await asyncio.to_thread(self.ai.whats_new, f"{doc['title']}\n{text}")
         if not reply:
             first, _ = manual.short_answer(hits[0], question)
-            reply = f"From {doc['title']}, {manual._spoken_date(doc.get('updated_at'))}: {first}"
+            reply = f"From {doc['title']}: {first}"
         self._answer = {"question": question, "hits": hits[:12], "steps_said": 0, "at": time.monotonic()}
         self.speaker.say(manual.speakable(reply))
         self.offer_steps("the full release notes")

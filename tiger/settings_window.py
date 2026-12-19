@@ -674,6 +674,8 @@ class SettingsWindow:
         upd = ttk.Frame(tab)
         upd.pack(fill="x", pady=(4, 0))
         ttk.Button(upd, text="Check for new versions now", command=self.update_manuals_now).pack(side="left")
+        ttk.Button(upd, text="Add release notes...", command=self.add_release_notes).pack(
+            side="left", padx=(6, 0))
         self.ans_upd_label = ttk.Label(upd, style="Hint.TLabel")
         self.ans_upd_label.pack(side="left", padx=(10, 0))
         self.ans_announce = tk.BooleanVar(value=bool(a["announce_updates"]))
@@ -864,6 +866,56 @@ class SettingsWindow:
         except OSError as e:
             self.saved_label.configure(text=f"Couldn't open the test window: {e}")
 
+    def add_release_notes(self):
+        """Paste Pureplay's release notes from Discord so "Tiger, what's new" can read them."""
+        from . import manual
+        win = tk.Toplevel(self.root)
+        win.title("Add Pureplay release notes")
+        win.geometry("620x520")
+        win.transient(self.root)
+        frm = ttk.Frame(win, padding=12)
+        frm.pack(fill="both", expand=True)
+        ttk.Label(frm, text="In Pureplay's Discord, open the release-notes post, select all its text, "
+                            "copy it, and paste it below. Tiger reads it when you ask \u201cTiger, what's "
+                            "new?\u201d and can show it on screen.", style="Hint.TLabel", wraplength=580,
+                  justify="left").pack(anchor="w")
+        ttk.Label(frm, text="Name (optional, e.g. \u201cPureplay 1.0\u201d)").pack(anchor="w", pady=(8, 0))
+        title = tk.StringVar()
+        ttk.Entry(frm, textvariable=title, width=50).pack(anchor="w")
+        box = tk.Text(frm, wrap="word", height=16)
+        box.pack(fill="both", expand=True, pady=(8, 8))
+        m = manual.Manuals(self.base_dir, [])
+        existing = m.releases()
+        status = ttk.Label(frm, style="Hint.TLabel", wraplength=580, justify="left",
+                           text=("Already added: " + "; ".join(d["title"] for d in existing[:5]))
+                           if existing else "")
+        status.pack(anchor="w")
+        btns = ttk.Frame(frm)
+        btns.pack(fill="x", pady=(8, 0))
+
+        def save():
+            try:
+                doc = m.add_release(title.get(), box.get("1.0", "end"))
+            except ValueError as e:
+                status.configure(text=str(e), style="Bad.TLabel")
+                return
+            self.saved_label.configure(text=f"Added {doc['title']}. Say \u201cTiger, what's new\u201d to hear it.")
+            self.refresh_answers()
+            win.destroy()
+
+        def remove_newest():
+            rel = m.releases()
+            if rel and messagebox.askyesno("Tiger Settings", f"Remove {rel[0]['title']}?", parent=win):
+                m.remove_release(rel[0]["id"])
+                rest = m.releases()
+                status.configure(text=("Already added: " + "; ".join(d["title"] for d in rest[:5]))
+                                 if rest else "None added.", style="Hint.TLabel")
+                self.refresh_answers()
+        ttk.Button(btns, text="Save", command=save).pack(side="left")
+        ttk.Button(btns, text="Cancel", command=win.destroy).pack(side="left", padx=(6, 0))
+        ttk.Button(btns, text="Remove the newest", command=remove_newest).pack(side="right")
+        box.focus_set()
+
     def update_manuals_now(self):
         if tiger_is_running(self.base_dir):
             config_store.send_request(self.base_dir, "manual_update")
@@ -894,6 +946,9 @@ class SettingsWindow:
             i = info.get(key) or {}
             if key == "tiger":
                 text = f"{i.get('sections', 0)} sections, from this copy of Tiger"
+            elif key == manual.RELEASES:
+                text = (f"{i['docs']} added" if i.get("docs") else "none yet") + \
+                    " (Pureplay posts them on Discord: Add release notes...)"
             elif not i.get("docs"):
                 text = "not downloaded yet" + (f" ({i['error']})" if i.get("error") else "")
             else:
