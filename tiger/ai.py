@@ -21,7 +21,7 @@ log = logging.getLogger("tiger.ai")
 GEMINI = "https://generativelanguage.googleapis.com/v1beta"
 GEMINI_KEY_PAGE = "https://aistudio.google.com/apikey"
 TIMEOUT_S = 10
-BACKOFF_S = {"quota": 15 * 60, "auth": 6 * 3600, "error": 60}
+BACKOFF_S = {"quota": 15 * 60, "auth": 6 * 3600, "model": 6 * 3600, "error": 60}
 
 PROVIDERS = {
     "gemini": "Google Gemini (free key from Google AI Studio)",
@@ -74,11 +74,28 @@ def _open(req, timeout):
             raise AIError("auth", "the API key wasn't accepted")
         if e.code == 400 and re.search(r"api[ _]?key", detail, re.I):
             raise AIError("auth", "the API key wasn't accepted")
-        raise AIError("error", f"HTTP {e.code}: {detail}")
+        msg = _error_message(detail)
+        if e.code in (400, 404) and re.search(r"model", msg, re.I):
+            raise AIError("model", f"the service doesn't know that model ({msg})")
+        raise AIError("error", f"the service said: {msg} (HTTP {e.code})")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise AIError("error", f"can't reach the AI service ({getattr(e, 'reason', e)})")
     except ValueError:
         raise AIError("error", "the AI service sent something that isn't JSON")
+
+
+def _error_message(detail):
+    """Just the human part of an API error ("unexpected model name format"), not the JSON."""
+    try:
+        err = json.loads(detail).get("error")
+        if isinstance(err, dict):
+            detail = err.get("message") or err.get("status") or detail
+        elif isinstance(err, str):
+            detail = err
+    except (ValueError, AttributeError):
+        pass
+    detail = re.sub(r"^[*\s]+", "", str(detail)).strip()
+    return re.sub(r"\s+", " ", detail)[:160] or "no details"
 
 
 def parse_json_reply(text):
@@ -94,9 +111,23 @@ def parse_json_reply(text):
 
 
 # ---------------------------------------------------------------------------
+AUTO_MODEL = "Automatic (newest free model)"
+
+
+def clean_model(name):
+    """What someone typed or picked in the Model box -> a model id, or "" for automatic."""
+    name = (name or "").strip()
+    if not name or name.lower().startswith("automatic") or name.lower() in ("auto", "default", "gemini"):
+        return ""
+    return name.split("/")[-1].strip()
+
+
 class Gemini:
     def __init__(self, key, model="", base=GEMINI):
-        self.key, self.model, self.base = key.strip(), (model or "").strip(), base
+        self.key, self.base = key.strip(), base
+        self.wanted = clean_model(model)       # what the person asked for ("" = automatic)
+        self.model = ""                        # what's actually used, once checked
+        self.note = ""                         # e.g. "No model called X; using Y."
 
     def _headers(self):
         return {"x-goog-api-key": self.key}
@@ -111,6 +142,19 @@ class Gemini:
             if not token:
                 break
         return out
+
+    @staticmethod
+    def usable(models):
+        """Model ids that can answer text questions, newest/most suitable first."""
+        names = []
+        for m in models:
+            name = (m.get("name") or "").split("/")[-1]
+            if "generateContent" in (m.get("supportedGenerationMethods") or []) and \
+                    name.lower().startswith("gemini") and not re.search(
+                        r"image|tts|audio|live|embed|vision|robotics|computer", name.lower()):
+                names.append(name)
+        best = Gemini.pick_model(models)
+        return ([best] if best else []) + sorted((n for n in names if n != best), reverse=True)
 
     @staticmethod
     def pick_model(models):
@@ -131,13 +175,35 @@ class Gemini:
         return best[0][1] if best else ""
 
     def model_name(self):
+        if self.model:
+            return self.model
+        models = self.list_models()
+        if self.wanted:
+            ids = {(m.get("name") or "").split("/")[-1]: m for m in models}
+            match = next((i for i in ids if i.lower() == self.wanted.lower()), None)
+            if match:
+                self.model = match
+                return match
+        self.model = self.pick_model(models)
         if not self.model:
-            self.model = self.pick_model(self.list_models())
-            if not self.model:
-                raise AIError("error", "no suitable Gemini model is offered to this key")
+            raise AIError("model", "no suitable Gemini model is offered to this key")
+        if self.wanted:
+            self.note = f"There's no model called \"{self.wanted}\", so Tiger uses {self.model}."
+            log.info(self.note)
         return self.model
 
     def ask(self, system, user, max_tokens=1024):
+        try:
+            return self._ask(system, user, max_tokens)
+        except AIError as e:
+            if e.kind != "model" or not self.wanted:
+                raise
+            # the model the person picked was refused: go back to automatic once
+            self.note = f"{self.wanted} didn't work, so Tiger uses the newest free model."
+            self.wanted, self.model = "", ""
+            return self._ask(system, user, max_tokens)
+
+    def _ask(self, system, user, max_tokens):
         model = self.model_name()
         body = {"systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": user}]}],
@@ -161,7 +227,8 @@ class Gemini:
 
 class OpenAICompatible:
     def __init__(self, key, model, base):
-        self.key, self.model, self.base = key.strip(), (model or "").strip(), (base or "").rstrip("/")
+        self.key, self.model, self.base = key.strip(), clean_model(model), (base or "").rstrip("/")
+        self.note = ""
 
     def model_name(self):
         if not self.base or not self.model:
@@ -250,9 +317,20 @@ class Helper:
         if self.client is None:
             return False, "Turn the add-on on and paste a key first."
         try:
-            model = self.client.model_name()
             r = parse_json_reply(self.client.ask(
                 'Reply with JSON only: {"answer": "..."}', "Say: Tiger is ready."))
-            return True, f"Working. Model: {model}. It said: {r.get('answer', '')[:80]}"
+            model = self.client.model_name()
+            note = getattr(self.client, "note", "")
+            return True, (f"{note} " if note else "") + \
+                f"Working, using {model}. It said: {r.get('answer', '')[:80]}"
         except AIError as e:
             return False, f"Not working: {e}."
+
+    def models(self):
+        """Model ids to offer in Tiger Settings (Gemini only), or []."""
+        if not isinstance(self.client, Gemini):
+            return []
+        try:
+            return Gemini.usable(self.client.list_models())
+        except AIError:
+            return []

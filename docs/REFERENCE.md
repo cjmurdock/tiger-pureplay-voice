@@ -122,7 +122,7 @@ the other Pureplay help articles, release notes included):
   sends the question and the few sections it found, and says a short answer in its own words. Each
   person uses their own key, so it's free and nobody's use counts against anyone else's. If the key
   is missing, wrong, or the free daily limit runs out, Tiger goes back to reading the manual itself.
-  **Test** checks the key. *Other (OpenAI-compatible API)* works with any service that speaks that
+  **Test** checks the key. **Model** can stay on *Automatic*; **List models** shows what your key can use. *Other (OpenAI-compatible API)* works with any service that speaks that
   API: give its address (for example `https://api.groq.com/openai/v1`), key and model.
 - From a command window, `python tiger.py --update-manuals` downloads the latest manuals now.
 
@@ -297,7 +297,7 @@ said "nineties". The sign-in is saved in `spotify_token.json` (kept by updates, 
   but the game's); `announce_updates` (true); `min_confidence` (0.6, for questions);
   `close_after_s` (180). Downloaded manuals are kept in the `manuals\` folder, which updates
   never touch.
-- **`ai`**: `enabled` (false); `provider` (`"gemini"` or `"openai"`); `api_key`; `model` (empty =
+- **`ai`**: `enabled` (false); `provider` (`"gemini"` or `"openai"`); `api_key`; `model` (empty, or a name Gemini doesn't have, =
   pick the newest free Gemini Flash model); `base_url` (for `"openai"`). The key is private: don't
   share your config.json.
 

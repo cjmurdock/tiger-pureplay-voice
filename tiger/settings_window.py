@@ -729,7 +729,7 @@ class SettingsWindow:
         self.ai_provider = tk.StringVar(value=ai.PROVIDERS.get(ai_cfg.get("provider", "gemini"),
                                                                ai.PROVIDERS["gemini"]))
         self.ai_key = tk.StringVar(value=ai_cfg.get("api_key", ""))
-        self.ai_model = tk.StringVar(value=ai_cfg.get("model", ""))
+        self.ai_model = tk.StringVar(value=ai_cfg.get("model", "") or ai.AUTO_MODEL)
         self.ai_base = tk.StringVar(value=ai_cfg.get("base_url", ""))
         ttk.Label(form, text="Service").grid(row=0, column=0, sticky="w")
         pc = ttk.Combobox(form, textvariable=self.ai_provider, values=list(ai.PROVIDERS.values()),
@@ -741,8 +741,10 @@ class SettingsWindow:
         ttk.Button(form, text="Get a free key", command=lambda: self.open_url(ai.GEMINI_KEY_PAGE)).grid(
             row=1, column=2, sticky="w", padx=(6, 0))
         ttk.Label(form, text="Model").grid(row=2, column=0, sticky="w")
-        ttk.Entry(form, textvariable=self.ai_model, width=30).grid(row=2, column=1, sticky="w")
-        ttk.Label(form, text="blank = pick the newest free one", style="Hint.TLabel").grid(
+        self.ai_model_box = ttk.Combobox(form, textvariable=self.ai_model, values=[ai.AUTO_MODEL], width=43)
+        self.ai_model_box.grid(row=2, column=1, sticky="w")
+        self.ai_model_box.bind("<<ComboboxSelected>>", lambda e: self.save_ai())
+        ttk.Button(form, text="List models", command=self.load_ai_models).grid(
             row=2, column=2, sticky="w", padx=(6, 0))
         self.ai_base_label = ttk.Label(form, text="Address")
         self.ai_base_entry = ttk.Entry(form, textvariable=self.ai_base, width=46)
@@ -769,9 +771,43 @@ class SettingsWindow:
             self.ai_base_entry.grid_remove()
 
     def ai_changes(self):
+        from . import ai
         return {"ai": {"enabled": bool(self.ai_on.get()), "provider": self.provider_key(),
-                       "api_key": self.ai_key.get().strip(), "model": self.ai_model.get().strip(),
+                       "api_key": self.ai_key.get().strip(),
+                       "model": ai.clean_model(self.ai_model.get()) if self.provider_key() == "gemini"
+                       else self.ai_model.get().strip(),
                        "base_url": self.ai_base.get().strip()}}
+
+    def load_ai_models(self):
+        """Fill the Model list with what the key can use (Gemini)."""
+        from . import ai
+        cfg = dict(self.cfg)
+        cfg.update(self.ai_changes())
+        cfg["ai"]["enabled"] = True
+        helper = ai.Helper()
+        helper.configure(cfg)
+        if helper.client is None:
+            self.ai_test_label.configure(text="Paste your API key first.", style="Bad.TLabel")
+            return
+        if self.provider_key() != "gemini":
+            self.ai_test_label.configure(text="Type the model name your service gives you.",
+                                         style="Hint.TLabel")
+            return
+        self.ai_test_label.configure(text="Getting the list of models...", style="Hint.TLabel")
+
+        def work():
+            names = helper.models()
+
+            def ui():
+                if names:
+                    self.ai_model_box.configure(values=[ai.AUTO_MODEL] + names)
+                    self.ai_test_label.configure(text=f"{len(names)} models. Automatic picks "
+                                                 f"{names[0]}.", style="Good.TLabel")
+                else:
+                    self.ai_test_label.configure(text="Couldn't get the list. Check the key, then "
+                                                 "press Test.", style="Bad.TLabel")
+            self._ui.put(ui)
+        threading.Thread(target=work, daemon=True).start()
 
     def save_ai(self):
         self.show_ai_fields()
@@ -788,8 +824,14 @@ class SettingsWindow:
 
         def work():
             ok, msg = helper.test()
-            self._ui.put(lambda: self.ai_test_label.configure(
-                text=msg, style="Good.TLabel" if ok else "Bad.TLabel"))
+            fixed = ok and bool(getattr(helper.client, "note", "")) and self.provider_key() == "gemini"
+
+            def ui():
+                self.ai_test_label.configure(text=msg, style="Good.TLabel" if ok else "Bad.TLabel")
+                if fixed:                      # the typed model didn't exist: go back to automatic
+                    self.ai_model.set(ai.AUTO_MODEL)
+                    self.save_ai()
+            self._ui.put(ui)
         threading.Thread(target=work, daemon=True).start()
 
     def save_screen(self):
