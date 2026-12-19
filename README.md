@@ -67,5 +67,6 @@ Ideas and bug reports are welcome. Please open an issue.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The speech model that `setup.bat` downloads (Vosk small English) is Apache 2.0.
-Tiger is a community project and isn't made by Pureplay.
+Copyright (c) 2026 Cameron Murdock. **All rights reserved.** You're welcome to download Tiger and use it on your own sim for personal use, but please don't copy, change or redistribute it without permission (open an issue to ask). See [LICENSE](LICENSE). Versions published before 19 December 2026 were MIT-licensed. The speech model that `setup.bat` downloads (Vosk small English) is Apache 2.0.
+
+**Not affiliated with Pureplay.** Tiger is an independent project, not made, sponsored or endorsed by Pureplay. Pureplay's User's Guide and help articles, which Tiger downloads to answer questions, belong to Pureplay; Tiger keeps a copy only on your own PC and doesn't redistribute them.

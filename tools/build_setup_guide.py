@@ -263,6 +263,12 @@ def story():
         "only</b>: Tiger was approved without aim and club control. In Pureplay, click <b>Remove</b> next "
         "to Tiger in Settings &gt; Accessories. Then in Tiger Settings, press <b>Re-pair Tiger</b> on the "
         "Status tab and choose <b>Aim and club</b> before <b>Allow</b>. Nothing extra needs installing."])
+    s.append(Paragraph("About Tiger", H))
+    s.append(Paragraph("Copyright \u00a9 2026 Cameron Murdock. All rights reserved. You may download and "
+                       "use Tiger for your own personal use; please don't copy, change or redistribute "
+                       "it without permission. Tiger is an independent project and is not made, "
+                       "sponsored or endorsed by Pureplay. The Pureplay User's Guide and help articles "
+                       "that Tiger downloads belong to Pureplay.", BODY))
     return s
 
 
