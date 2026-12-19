@@ -78,6 +78,8 @@ FIXED = [
     "I can't find a side screen, so here they are on the main screen.",
     "Nothing has changed in the manuals since I started keeping track.",
     "I don't have the Pureplay guide yet. I'll download it once this PC is online.",
+    "I don't have Pureplay's release notes yet. Pureplay posts them on Discord. "
+    "Copy them into Tiger Settings, Answers, Add release notes.",
 ]
 BLOCKERS = ["the ball's still moving", "there's no round in play", "the game is between phases",
             "nobody is up", "the game is waiting on a ruling",

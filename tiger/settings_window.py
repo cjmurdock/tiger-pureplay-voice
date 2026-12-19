@@ -871,13 +871,15 @@ class SettingsWindow:
         from . import manual
         win = tk.Toplevel(self.root)
         win.title("Add Pureplay release notes")
-        win.geometry("620x520")
+        win.geometry("640x560")
         win.transient(self.root)
         frm = ttk.Frame(win, padding=12)
         frm.pack(fill="both", expand=True)
-        ttk.Label(frm, text="In Pureplay's Discord, open the release-notes post, select all its text, "
-                            "copy it, and paste it below. Tiger reads it when you ask \u201cTiger, what's "
-                            "new?\u201d and can show it on screen.", style="Hint.TLabel", wraplength=580,
+        ttk.Label(frm, text="Copy the release notes from Pureplay's Discord and paste them below. "
+                            "Or take a screenshot of the launcher's Release Notes tab (Windows+Shift+S, "
+                            "then drag over the notes) and click Paste screenshot; do it again for each "
+                            "part if they're long. Check the words, then Save. Tiger reads them when you "
+                            "ask \u201cTiger, what's new?\u201d", style="Hint.TLabel", wraplength=580,
                   justify="left").pack(anchor="w")
         ttk.Label(frm, text="Name (optional, e.g. \u201cPureplay 1.0\u201d)").pack(anchor="w", pady=(8, 0))
         title = tk.StringVar()
@@ -911,9 +913,38 @@ class SettingsWindow:
                 status.configure(text=("Already added: " + "; ".join(d["title"] for d in rest[:5]))
                                  if rest else "None added.", style="Hint.TLabel")
                 self.refresh_answers()
+        def paste_screenshot():
+            from . import ocr
+            status.configure(text="Reading the screenshot...", style="Hint.TLabel")
+            shot_btn.state(["disabled"])
+
+            def work():
+                try:
+                    text, err = ocr.clipboard_text(), ""
+                except ocr.OcrError as e:
+                    text, err = "", str(e)
+
+                def done():
+                    if not win.winfo_exists():
+                        return
+                    shot_btn.state(["!disabled"])
+                    if err:
+                        status.configure(text=err, style="Bad.TLabel")
+                        return
+                    if box.get("1.0", "end").strip():
+                        box.insert("end", "\n")
+                    box.insert("end", text + "\n")
+                    box.see("end")
+                    status.configure(text="Added the words from the screenshot. Check them, then Save "
+                                          "(or add another screenshot).", style="Hint.TLabel")
+                self.root.after(0, done)
+            threading.Thread(target=work, daemon=True).start()
+
         ttk.Button(btns, text="Save", command=save).pack(side="left")
         ttk.Button(btns, text="Cancel", command=win.destroy).pack(side="left", padx=(6, 0))
         ttk.Button(btns, text="Remove the newest", command=remove_newest).pack(side="right")
+        shot_btn = ttk.Button(btns, text="Paste screenshot", command=paste_screenshot)
+        shot_btn.pack(side="left", padx=(18, 0))
         box.focus_set()
 
     def update_manuals_now(self):
@@ -947,8 +978,8 @@ class SettingsWindow:
             if key == "tiger":
                 text = f"{i.get('sections', 0)} sections, from this copy of Tiger"
             elif key == manual.RELEASES:
-                text = (f"{i['docs']} release posts" if i.get("docs") else "none yet") + \
-                    " (from Pureplay's Discord, or Add release notes...)"
+                text = (f"{i['docs']} added" if i.get("docs") else "none yet") + \
+                    " (copy them from Pureplay's Discord: Add release notes...)"
             elif not i.get("docs"):
                 text = "not downloaded yet" + (f" ({i['error']})" if i.get("error") else "")
             else:

@@ -83,6 +83,7 @@ class Tiger:
         self._manual_task = None
         self._manual_checked = 0.0
         self._steps_file = os.path.join(base_dir, manual.MANUALS_DIR, "steps_now.json")
+        self._release_hint_said = False
         self.input_mode = "mic"
         self._cfg_mtime = config_store.config_mtime(base_dir)
         self._cfg_error = None
@@ -263,7 +264,7 @@ class Tiger:
                 (self.vocab.parse(text) or Command("")).action in ("", "whats_new"):
             self._followup = None
             heard_log.info("heard %r (%.2f): what's new in Pureplay", free.get("text"), free.get("conf", 0))
-            return await self.do_whats_new(None)
+            return await self.do_whats_new(None, release=True)
         # "Tiger, how do I ..." - a question for the manuals
         question = self.manual_question_in(free)
         if question:
@@ -1292,14 +1293,19 @@ class Tiger:
             if a["steps_said"] >= len(steps):
                 self.speaker.say("That's the last step.")
 
-    async def do_whats_new(self, _):
-        """Pureplay's release notes if its help center has any; else what changed in the
-        manuals since Tiger started tracking; else the articles Pureplay updated recently."""
+    async def do_whats_new(self, _, release=False):
+        """The newest Pureplay release notes (pasted in Tiger Settings, or from the help
+        center if it ever has any); else what changed in the manuals since Tiger started
+        tracking; else the articles Pureplay updated recently."""
         pp = self.manuals.data.get("pureplay") if "pureplay" in self.manuals.enabled else None
         pasted = self.manuals.releases() if manual.RELEASES in self.manuals.enabled else []
         notes = sorted(pasted + manual.release_docs(pp), key=lambda d: d.get("updated_at", ""), reverse=True)
         if notes:
             return await self.say_doc(notes[0], "What's in the latest Pureplay release?")
+        if manual.RELEASES in self.manuals.enabled and (release or not self._release_hint_said):
+            # Pureplay posts release notes only on its Discord: say how to add them.
+            self._release_hint_said = True
+            self.speaker.say(NO_RELEASE_NOTES)
         entries = [e for e in self.manuals.whats_new() if e.get("source") in self.manuals.enabled]
         if not entries:
             recent = manual.recent_docs(pp)
@@ -1327,7 +1333,8 @@ class Tiger:
 
     async def say_doc(self, doc, question):
         """Read out (or have the AI sum up) one whole article, e.g. release notes."""
-        hits = [{"source": manual.RELEASES if doc["id"].startswith("rel-") else "pureplay", "doc": doc["title"], "url": doc.get("url", ""), **sec}
+        src = manual.RELEASES if doc["id"].startswith(("rel-", "dc-")) else "pureplay"
+        hits = [{"source": src, "doc": doc["title"], "url": doc.get("url", ""), **sec}
                 for sec in doc.get("sections", [])]
         if not hits:
             return
@@ -1514,6 +1521,8 @@ class Tiger:
 
 
 STEPS_TITLE = "Tiger Steps"
+NO_RELEASE_NOTES = ("I don't have Pureplay's release notes yet. Pureplay posts them on Discord. "
+                    "Copy them into Tiger Settings, Answers, Add release notes.")
 ANSWER_DEFAULTS = {"enabled": True, "sources": {k: v["default"] for k, v in manual.SOURCES.items()},
                    "show_steps": "ask", "screen": "main", "side_monitor": "",
                    "announce_updates": True, "min_confidence": 0.6, "close_after_s": 180}

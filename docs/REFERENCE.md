@@ -103,15 +103,19 @@ the other Pureplay help articles, release notes included):
   screen") and they appear in a window; say **"Tiger, close the steps"** to close it, or it closes
   by itself after 3 minutes. **"Tiger, next step"** reads the next few out loud instead.
 - **"Tiger, what's new"** (or "what's in the latest release", "release notes") reads the newest
-  Pureplay release notes and offers to show them in full. Pureplay posts its release notes on its
-  Discord, not in its help center. Tiger checks for new ones every 3 hours, copied from Discord
-  automatically (see *Release notes from Discord* below). If one hasn't come through, add it
-  yourself: copy the post from Discord, then in Tiger Settings → **Answers** click
-  **Add release notes...**, paste it and click **Save**. Tiger picks it up right away (no
-  restart) and can answer questions from release notes too ("Tiger, what's the caddie?").
-  **Remove the newest** takes the last one you pasted back out. With no release notes added, Tiger says what changed in
-  the guide since it started keeping track, or, on a new install, which guide articles Pureplay
-  updated in the last two weeks.
+  Pureplay release notes you've added and offers to show them in full. Pureplay doesn't put its
+  release notes in its help center, so add each one yourself in Tiger Settings → **Answers** →
+  **Add release notes...**:
+  - **From the launcher:** its Release Notes tab doesn't allow copying, so press
+    **Windows+Shift+S**, drag over the notes, and click **Paste screenshot**. Windows reads the
+    words (its built-in text recognition: nothing to install, no graphics card). For long notes,
+    scroll and do it again; each screenshot adds to the end. Check the words, then click **Save**.
+  - **From Pureplay's Discord:** copy the post and paste it into the box, then **Save**.
+
+  Tiger picks them up right away (no restart) and can answer questions from them too ("Tiger,
+  what's the caddie?"). **Remove the newest** takes the last one back out. With none added, Tiger
+  says how to add them, then what changed in the guide since it started keeping track (or, on a
+  new install, which guide articles Pureplay updated in the last two weeks).
 - **How it works:** Tiger keeps its own copy of the manuals (about 130 KB) and finds the best
   section with a plain keyword search. No AI and no graphics card are used, nothing runs while
   nobody's asking, and it works offline once it has its copy. Tiger downloads the guide from
@@ -136,31 +140,18 @@ the other Pureplay help articles, release notes included):
 - From a command window, `python tiger.py --update-manuals` downloads the latest manuals now.
 
 
-### Release notes from Discord
+### Release notes from Discord (optional, off)
 
-Pureplay posts its release notes on its Discord server. Tiger's GitHub repository copies them
-for everyone: a Discord server owned by whoever runs the repository *Follows* Pureplay's
-announcement channels, so each new post is copied into a channel there. Every 3 hours the
-**Pureplay release notes** GitHub Action (`.github/workflows/release-notes.yml`) has a bot read
-that channel and saves the posts to `release_notes.json` on the `release-notes` branch, which
-every Tiger downloads. No bot runs on anyone's PC, and no token is in Tiger. Setup, done once by
-the repository owner:
-
-1. In Discord, create a server (**+** → *Create My Own*) with a text channel, such as
-   `pureplay-updates`.
-2. In Pureplay's Discord, open each release-notes channel and click **Follow** (only shown on
-   announcement channels), then pick your server and channel.
-3. At <https://discord.com/developers/applications> click **New Application**. Under **Bot**,
-   turn off *Public Bot*, turn on **Message Content Intent**, and click **Reset Token** to copy
-   the token.
-4. Under **OAuth2 → URL Generator**, tick *bot*, then *View Channels* and *Read Message
-   History*. Open the URL it makes and add the bot to your server.
-5. In Discord, turn on *Settings → Advanced → Developer Mode*, right-click the channel and
-   choose **Copy Channel ID**.
-6. In the GitHub repository, go to *Settings → Secrets and variables → Actions*. Add a
-   **secret** `DISCORD_BOT_TOKEN` (the token) and a **variable** `DISCORD_CHANNEL_IDS` (the
-   channel ID; separate several with commas).
-7. Under **Actions → Pureplay release notes**, click **Run workflow** to test it.
+Tiger can also get release notes from a feed that Tiger's GitHub repository fills from Discord:
+the **Pureplay release notes** GitHub Action (`.github/workflows/release-notes.yml`) has a bot
+read a channel in the repository owner's own Discord server, which only works if that channel
+*Follows* a Pureplay announcement channel. As of December 2026 Pureplay's release notes aren't in
+an announcement channel, so this is off: the Action does nothing until the repository has a
+`DISCORD_CHANNEL_IDS` variable and a `DISCORD_BOT_TOKEN` secret. Setup, if that changes: make a
+server and channel, click **Follow** on Pureplay's channel, create a bot at
+<https://discord.com/developers/applications> (Public Bot off, **Message Content Intent** on),
+invite it with *View Channels* and *Read Message History*, then add the channel ID and token in
+the repository's *Settings → Secrets and variables → Actions*.
 
 ## Tiger Settings window
 
